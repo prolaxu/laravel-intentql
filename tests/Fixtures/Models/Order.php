@@ -23,6 +23,7 @@ class Order extends Model
         'internal_cost',
         'priority',
         'placed_at',
+        'stage',
     ];
 
     protected function casts(): array
@@ -31,6 +32,7 @@ class Order extends Model
             'total' => 'decimal:2',
             'internal_cost' => 'decimal:2',
             'priority' => 'boolean',
+            'stage' => OrderStage::class,
             'placed_at' => 'datetime',
         ];
     }

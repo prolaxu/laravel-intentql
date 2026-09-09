@@ -135,11 +135,15 @@ final readonly class QueryNormalizer
         };
     }
 
+    /**
+     * Resolves a member label to the value the column actually stores, so an int-backed
+     * enum is compared as an int rather than as the case name.
+     */
     private function coerceEnum(FieldMetadata $field, mixed $value): mixed
     {
         foreach ($field->allowedValues as $allowed) {
             if (strcasecmp($allowed, (string) $value) === 0) {
-                return $allowed;
+                return $field->storedValueFor($allowed);
             }
         }
 

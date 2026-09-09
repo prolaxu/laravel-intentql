@@ -9,7 +9,9 @@ use Prolaxu\IntentQL\Support\FieldType;
 final readonly class FieldMetadata
 {
     /**
-     * @param  list<string>  $allowedValues  Enum members when the column constrains its values.
+     * @param  list<string>  $allowedValues  The member labels a planner may use.
+     * @param  array<string, string|int>  $valueMap  Label to stored value, for a model cast to a
+     *                                               backed enum where the two differ. Empty means identity.
      */
     public function __construct(
         public string $name,
@@ -23,6 +25,7 @@ final readonly class FieldMetadata
         public bool $indexed = false,
         public ?string $comment = null,
         public array $allowedValues = [],
+        public array $valueMap = [],
     ) {}
 
     /**
@@ -42,6 +45,7 @@ final readonly class FieldMetadata
             indexed: (bool) ($data['indexed'] ?? false),
             comment: isset($data['comment']) ? (string) $data['comment'] : null,
             allowedValues: array_values(array_map(strval(...), $data['allowed_values'] ?? [])),
+            valueMap: self::normalizeValueMap($data['value_map'] ?? []),
         );
     }
 
@@ -62,6 +66,33 @@ final readonly class FieldMetadata
             'indexed' => $this->indexed,
             'comment' => $this->comment,
             'allowed_values' => $this->allowedValues,
+            'value_map' => $this->valueMap,
         ];
+    }
+
+    /**
+     * The stored value a planner-supplied label maps to. Falls back to the label itself,
+     * which is what a database-level enum wants.
+     */
+    public function storedValueFor(string $label): string|int
+    {
+        return $this->valueMap[$label] ?? $label;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $map
+     * @return array<string, string|int>
+     */
+    private static function normalizeValueMap(array $map): array
+    {
+        $normalized = [];
+
+        foreach ($map as $label => $value) {
+            if (is_int($value) || is_string($value)) {
+                $normalized[(string) $label] = $value;
+            }
+        }
+
+        return $normalized;
     }
 }

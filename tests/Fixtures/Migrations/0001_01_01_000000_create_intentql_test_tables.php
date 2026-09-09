@@ -52,6 +52,7 @@ return new class extends Migration
             $table->decimal('total', 12, 2);
             $table->decimal('internal_cost', 12, 2)->default(0);
             $table->boolean('priority')->default(false);
+            $table->unsignedTinyInteger('stage')->default(0);
             $table->dateTime('placed_at')->nullable();
             $table->timestamps();
             $table->softDeletes();

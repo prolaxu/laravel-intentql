@@ -189,6 +189,47 @@ turns transport problems into typed exceptions: `AiProviderException` for HTTP 4
 API errors and unreachable endpoints; `InvalidAiResponseException` for a blocked,
 empty or unparsable completion. The API key is redacted from every message.
 
+## Asking without naming a data source
+
+When the caller has a single text box and no idea which table the question is about,
+`across()` routes the prompt first, then plans against whatever it picked:
+
+```php
+$result = IntentQL::across([Order::class, Invoice::class, Ticket::class, Deal::class])
+    ->ask('Top 10 customers by revenue this year')
+    ->get();
+
+$result->model();   // App\Models\Invoice — the source that answered
+```
+
+Routing is a separate, deliberately cheap call: the planner sees a catalogue of names,
+labels, descriptions and a field sample, and returns one name. A name that is not in the
+catalogue is rejected, so routing cannot widen access. With one candidate the call is
+skipped entirely.
+
+Give a candidate its own restrictions, and they apply once it is chosen:
+
+```php
+use Prolaxu\IntentQL\Runtime\EntityCandidate;
+
+IntentQL::across([
+    new EntityCandidate(
+        model: Order::class,
+        name: 'orders',
+        label: 'Sales orders',
+        description: 'Customer orders: status, totals, agent, dates.',
+        constraints: (new QueryConstraints)->denyingFields(['internal_cost']),
+    ),
+    new EntityCandidate(model: Ticket::class, name: 'tickets'),
+])->ask('Revenue by agent this month')->get();
+```
+
+If nothing fits, the router returns `NO_MATCHING_ENTITY` and you get an
+`UnsupportedQueryException` rather than an answer from the wrong table.
+
+Tune the catalogue under `catalog` in the config: `include_fields` and
+`max_fields_per_entity` trade routing accuracy against prompt size.
+
 ## Your first query
 
 ```php
@@ -232,6 +273,21 @@ The package inspects both halves of a model and merges them:
 A cast wins over the storage type, so a `tinyint` cast to `boolean` is filtered as a
 boolean, and a `decimal` cast column is filtered as a number. Absent a cast, MySQL's
 `tinyint(1)` is read as a boolean, since that is how `BOOL` is stored.
+
+A column cast to a **PHP backed enum** contributes its members too. The planner is shown
+the case *names*, and the matching stored value is bound:
+
+```php
+protected $casts = ['status' => OrderStatus::class];   // enum OrderStatus: int { case COMPLETED = 12; }
+```
+
+```text
+"show completed orders"  →  status = ?   with binding 12
+```
+
+Without this the planner sees a bare `enum` with no members and correctly refuses to
+guess. Database-level `enum(...)` columns work the same way, with label and stored value
+being identical.
 
 A table that reports no columns raises `EntityNotInspectableException` rather than
 producing an empty schema — usually a sign the model points at a database that is not

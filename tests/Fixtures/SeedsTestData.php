@@ -9,6 +9,7 @@ use Prolaxu\IntentQL\Tests\Fixtures\Models\Category;
 use Prolaxu\IntentQL\Tests\Fixtures\Models\Customer;
 use Prolaxu\IntentQL\Tests\Fixtures\Models\Order;
 use Prolaxu\IntentQL\Tests\Fixtures\Models\OrderItem;
+use Prolaxu\IntentQL\Tests\Fixtures\Models\OrderStage;
 use Prolaxu\IntentQL\Tests\Fixtures\Models\Product;
 use Prolaxu\IntentQL\Tests\Fixtures\Models\User;
 
@@ -46,6 +47,7 @@ trait SeedsTestData
                 'total' => $total,
                 'internal_cost' => $total * 0.4,
                 'priority' => $total > 8000,
+                'stage' => $status === 'completed' ? OrderStage::COMPLETED : OrderStage::DRAFT,
                 'placed_at' => $placedAt,
             ]);
 

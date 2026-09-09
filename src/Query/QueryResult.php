@@ -20,6 +20,7 @@ final readonly class QueryResult implements Arrayable, JsonSerializable
         public Collection $data,
         public ?CompiledQuery $compiled = null,
         public ?AiResponse $response = null,
+        public ?string $model = null,
     ) {}
 
     /**
@@ -33,6 +34,15 @@ final readonly class QueryResult implements Arrayable, JsonSerializable
     public function definition(): QueryDefinition
     {
         return $this->definition;
+    }
+
+    /**
+     * The model the query ran against. Set when the entity was chosen by routing rather
+     * than named by the caller.
+     */
+    public function model(): ?string
+    {
+        return $this->model;
     }
 
     public function compiled(): ?CompiledQuery
@@ -74,6 +84,11 @@ final readonly class QueryResult implements Arrayable, JsonSerializable
             'sql' => $this->sql(),
             'bindings' => $this->bindings(),
         ];
+    }
+
+    public function withModel(?string $model): self
+    {
+        return new self($this->definition, $this->data, $this->compiled, $this->response, $model);
     }
 
     /**

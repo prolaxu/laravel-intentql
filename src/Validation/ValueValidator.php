@@ -145,6 +145,14 @@ final readonly class ValueValidator
             }
         }
 
+        // The stored value is accepted too, so a plan that already resolved the member
+        // is not rejected for being correct.
+        foreach ($field->valueMap as $stored) {
+            if (strcasecmp((string) $stored, (string) $value) === 0) {
+                return [];
+            }
+        }
+
         return [sprintf(
             'Field [%s] only accepts one of: %s.',
             $field->name,

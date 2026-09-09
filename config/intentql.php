@@ -119,6 +119,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Entity catalogue
+    |--------------------------------------------------------------------------
+    |
+    | Used when a prompt does not name its data source and IntentQL has to choose one.
+    | Field names help the router disambiguate; trim the count if the catalogue grows
+    | large enough to make the routing prompt expensive.
+    |
+    */
+
+    'catalog' => [
+        'include_fields' => true,
+        'max_fields_per_entity' => 30,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Prompt
     |--------------------------------------------------------------------------
     */

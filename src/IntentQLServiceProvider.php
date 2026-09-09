@@ -12,9 +12,11 @@ use Illuminate\Support\ServiceProvider;
 use Prolaxu\IntentQL\Compiler\Contracts\QueryCompiler;
 use Prolaxu\IntentQL\Compiler\DateRangeResolver;
 use Prolaxu\IntentQL\Compiler\EloquentQueryCompiler;
+use Prolaxu\IntentQL\Prompt\EntityCatalogPromptBuilder;
 use Prolaxu\IntentQL\Prompt\PromptSchemaSerializer;
 use Prolaxu\IntentQL\Prompt\QueryPromptBuilder;
 use Prolaxu\IntentQL\Query\QueryDefinitionFactory;
+use Prolaxu\IntentQL\Runtime\EntityRouter;
 use Prolaxu\IntentQL\Runtime\QueryExecutor;
 use Prolaxu\IntentQL\Runtime\QueryPipeline;
 use Prolaxu\IntentQL\Schema\Contracts\SchemaInspector;
@@ -55,6 +57,7 @@ final class IntentQLServiceProvider extends ServiceProvider
             $app->make(Config::class),
             $app->make(QueryPipeline::class),
             $app->make(SchemaRegistry::class),
+            $app->make(EntityRouter::class),
         ));
 
         $this->app->alias(IntentQLManager::class, 'intentql');
@@ -158,6 +161,14 @@ final class IntentQLServiceProvider extends ServiceProvider
             $app->make(Limits::class),
             (bool) $app->make(Config::class)->get('intentql.prompt.include_relations', true),
         ));
+
+        $this->app->singleton(EntityCatalogPromptBuilder::class, fn ($app): EntityCatalogPromptBuilder => new EntityCatalogPromptBuilder(
+            $app->make(SchemaRegistry::class),
+            (bool) $app->make(Config::class)->get('intentql.catalog.include_fields', true),
+            (int) $app->make(Config::class)->get('intentql.catalog.max_fields_per_entity', 30),
+        ));
+
+        $this->app->singleton(EntityRouter::class);
 
         $this->app->singleton(QueryExecutor::class);
 

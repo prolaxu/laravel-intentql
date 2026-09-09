@@ -36,11 +36,12 @@ final readonly class EntityInspector
 
         foreach ($this->schema->columns($definition->table, $definition->connection) as $column) {
             $cast = $definition->cast($column->name);
+            [$allowedValues, $valueMap] = $this->allowedValues($column, $cast);
 
             $fields[$column->name] = new FieldMetadata(
                 name: $column->name,
                 databaseType: $column->type,
-                logicalType: $this->logicalType($column, $cast),
+                logicalType: $this->logicalType($column, $cast, $allowedValues),
                 nullable: $column->nullable,
                 cast: $cast,
                 fillable: $definition->isFillable($column->name),
@@ -48,7 +49,8 @@ final readonly class EntityInspector
                 primary: $column->name === $definition->primaryKey,
                 indexed: in_array($column->name, $indexedColumns, true),
                 comment: $column->comment,
-                allowedValues: $column->allowedValues,
+                allowedValues: $allowedValues,
+                valueMap: $valueMap,
             );
         }
 
@@ -77,9 +79,9 @@ final readonly class EntityInspector
      * A model-declared cast is a stronger signal than the storage type: an integer column
      * cast to boolean should be filtered as a boolean.
      */
-    private function logicalType(ColumnDefinition $column, ?string $cast): FieldType
+    private function logicalType(ColumnDefinition $column, ?string $cast, array $allowedValues): FieldType
     {
-        if ($column->allowedValues !== []) {
+        if ($allowedValues !== []) {
             return FieldType::ENUM;
         }
 
@@ -89,13 +91,34 @@ final readonly class EntityInspector
             if ($fromCast !== null) {
                 return $fromCast;
             }
-
-            if (enum_exists($cast)) {
-                return FieldType::ENUM;
-            }
         }
 
         return FieldType::fromDatabaseType($column->type);
+    }
+
+    /**
+     * A column constrains its values either in the database (MySQL enum) or through a
+     * model cast to a PHP backed enum. The second is the common Laravel shape, and
+     * without it the planner sees a bare "enum" with no members and cannot map a phrase
+     * like "completed" onto the value actually stored.
+     *
+     * @return array{list<string>, array<string, string|int>}
+     */
+    private function allowedValues(ColumnDefinition $column, ?string $cast): array
+    {
+        if ($cast !== null && enum_exists($cast)) {
+            $labels = [];
+            $map = [];
+
+            foreach ($cast::cases() as $case) {
+                $labels[] = $case->name;
+                $map[$case->name] = $case instanceof \BackedEnum ? $case->value : $case->name;
+            }
+
+            return [$labels, $map];
+        }
+
+        return [$column->allowedValues, []];
     }
 
     /**

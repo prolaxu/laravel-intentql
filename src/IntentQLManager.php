@@ -16,6 +16,8 @@ use Prolaxu\IntentQL\AI\Providers\GeminiProvider;
 use Prolaxu\IntentQL\AI\Providers\OllamaProvider;
 use Prolaxu\IntentQL\AI\Providers\OpenAiProvider;
 use Prolaxu\IntentQL\Metadata\EntityMetadata;
+use Prolaxu\IntentQL\Runtime\EntityCandidate;
+use Prolaxu\IntentQL\Runtime\EntityRouter;
 use Prolaxu\IntentQL\Runtime\QueryPipeline;
 use Prolaxu\IntentQL\Schema\SchemaRegistry;
 use Prolaxu\IntentQL\Validation\QueryConstraints;
@@ -35,6 +37,7 @@ final class IntentQLManager
         private readonly Config $config,
         private readonly QueryPipeline $pipeline,
         private readonly SchemaRegistry $schema,
+        private readonly EntityRouter $router,
     ) {}
 
     /**
@@ -43,6 +46,36 @@ final class IntentQLManager
     public function for(string $model): PendingQuery
     {
         return new PendingQuery($this, $model, $this->defaultConstraints());
+    }
+
+    /**
+     * Answer a prompt that does not name its data source: the entity is chosen from the
+     * given candidates before planning.
+     *
+     * @param  list<EntityCandidate|class-string<Model>>  $candidates
+     */
+    public function across(array $candidates): PendingRoutedQuery
+    {
+        return new PendingRoutedQuery(
+            $this,
+            $this->router,
+            array_values(array_map($this->toCandidate(...), $candidates)),
+        );
+    }
+
+    /**
+     * @param  EntityCandidate|class-string<Model>  $candidate
+     */
+    private function toCandidate(EntityCandidate|string $candidate): EntityCandidate
+    {
+        if ($candidate instanceof EntityCandidate) {
+            return $candidate;
+        }
+
+        return new EntityCandidate(
+            model: $candidate,
+            name: $this->schema->get($candidate)->table,
+        );
     }
 
     public function pipeline(): QueryPipeline
