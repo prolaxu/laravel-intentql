@@ -12,6 +12,8 @@ final readonly class RelationMetadata
         public string $relatedModel,
         public string $relatedTable,
         public bool $returnsMany,
+        /** The column on *this* table that carries the relation, for belongsTo. */
+        public ?string $localKey = null,
     ) {}
 
     /**
@@ -25,6 +27,7 @@ final readonly class RelationMetadata
             relatedModel: (string) $data['related_model'],
             relatedTable: (string) $data['related_table'],
             returnsMany: (bool) ($data['returns_many'] ?? false),
+            localKey: isset($data['local_key']) ? (string) $data['local_key'] : null,
         );
     }
 
@@ -39,6 +42,7 @@ final readonly class RelationMetadata
             'related_model' => $this->relatedModel,
             'related_table' => $this->relatedTable,
             'returns_many' => $this->returnsMany,
+            'local_key' => $this->localKey,
         ];
     }
 }

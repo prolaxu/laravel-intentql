@@ -17,6 +17,7 @@ use Prolaxu\IntentQL\Prompt\PromptSchemaSerializer;
 use Prolaxu\IntentQL\Prompt\QueryPromptBuilder;
 use Prolaxu\IntentQL\Query\QueryDefinitionFactory;
 use Prolaxu\IntentQL\Runtime\EntityRouter;
+use Prolaxu\IntentQL\Runtime\LabelResolver;
 use Prolaxu\IntentQL\Runtime\QueryExecutor;
 use Prolaxu\IntentQL\Runtime\QueryPipeline;
 use Prolaxu\IntentQL\Schema\Contracts\SchemaInspector;
@@ -159,6 +160,7 @@ final class IntentQLServiceProvider extends ServiceProvider
             $app->make(PromptSchemaSerializer::class),
             $app->make(RelationResolver::class),
             $app->make(Limits::class),
+            $app->make(Clock::class),
             (bool) $app->make(Config::class)->get('intentql.prompt.include_relations', true),
         ));
 
@@ -166,9 +168,15 @@ final class IntentQLServiceProvider extends ServiceProvider
             $app->make(SchemaRegistry::class),
             (bool) $app->make(Config::class)->get('intentql.catalog.include_fields', true),
             (int) $app->make(Config::class)->get('intentql.catalog.max_fields_per_entity', 30),
+            $app->make(Limits::class)->maxTasks,
         ));
 
         $this->app->singleton(EntityRouter::class);
+
+        $this->app->singleton(LabelResolver::class, fn ($app): LabelResolver => new LabelResolver(
+            $app->make(SchemaRegistry::class),
+            (int) $app->make(Config::class)->get('intentql.labels.max_ids_per_column', 500),
+        ));
 
         $this->app->singleton(QueryExecutor::class);
 

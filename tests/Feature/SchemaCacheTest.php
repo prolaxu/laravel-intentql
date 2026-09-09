@@ -83,7 +83,7 @@ it('stores plain arrays rather than serialized objects', function (): void {
     [$registry] = countingRegistry(true);
     $registry->get(Order::class);
 
-    $cached = Cache::get('intentql_test_schema:v1:'.str_replace('\\', '.', Order::class));
+    $cached = Cache::get('intentql_test_schema:v2:'.str_replace('\\', '.', Order::class));
 
     expect($cached)->toBeArray()
         ->and($cached['table'])->toBe('orders');
@@ -107,7 +107,7 @@ it('skips the cache entirely when disabled', function (): void {
     $registry->get(Order::class);
 
     expect($counter->calls)->toBe(2)
-        ->and(Cache::has('intentql_test_schema:v1:'.str_replace('\\', '.', Order::class)))->toBeFalse();
+        ->and(Cache::has('intentql_test_schema:v2:'.str_replace('\\', '.', Order::class)))->toBeFalse();
 });
 
 it('clears the schema cache through the facade', function (): void {
@@ -137,7 +137,7 @@ it('normalizes database enum columns into allowed values', function (): void {
 
 it('rejects and evicts a cached entry that holds no fields', function (): void {
     [$registry] = countingRegistry(true);
-    $key = 'intentql_test_schema:v1:'.str_replace('\\', '.', Order::class);
+    $key = 'intentql_test_schema:v2:'.str_replace('\\', '.', Order::class);
 
     Cache::forever($key, ['model' => Order::class, 'table' => 'orders', 'fields' => []]);
 

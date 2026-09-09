@@ -8,16 +8,23 @@ use Closure;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Prolaxu\IntentQL\AI\Contracts\LanguageModel;
+use Prolaxu\IntentQL\AI\DTO\AiError;
+use Prolaxu\IntentQL\AI\Exceptions\UnsupportedQueryException;
 use Prolaxu\IntentQL\Compiler\CompiledQuery;
 use Prolaxu\IntentQL\Exceptions\MissingPromptException;
+use Prolaxu\IntentQL\Exceptions\QueryValidationException;
 use Prolaxu\IntentQL\Query\QueryDefinition;
 use Prolaxu\IntentQL\Query\QueryResult;
 use Prolaxu\IntentQL\Runtime\EntityCandidate;
 use Prolaxu\IntentQL\Runtime\EntityRouter;
+use Prolaxu\IntentQL\Runtime\RoutedReport;
+use Prolaxu\IntentQL\Runtime\RoutedTask;
+use Throwable;
 
 /**
  * A prompt with no named entity. The data source is chosen from the supplied candidates
- * before planning, so the caller can offer a single free-text box.
+ * before planning, so the caller can offer a single free-text box. A prompt that asks
+ * several independent questions becomes several reports.
  */
 final class PendingRoutedQuery
 {
@@ -33,6 +40,9 @@ final class PendingRoutedQuery
 
     private ?EntityCandidate $resolved = null;
 
+    /** @var list<RoutedTask>|null */
+    private ?array $tasks = null;
+
     /**
      * @param  list<EntityCandidate>  $candidates
      */
@@ -45,6 +55,8 @@ final class PendingRoutedQuery
     public function prompt(string $prompt): self
     {
         $this->prompt = $prompt;
+        $this->tasks = null;
+        $this->resolved = null;
 
         return $this;
     }
@@ -89,14 +101,36 @@ final class PendingRoutedQuery
 
     public function get(): QueryResult
     {
-        $candidate = $this->route();
+        $task = $this->firstTask();
+        $result = $this->pendingFor($task)->get()->withModel($task->entity->model);
+        $this->resolved = $task->entity;
 
-        return $this->pendingFor($candidate)->get()->withModel($candidate->model);
+        return $result;
+    }
+
+    /**
+     * @return list<RoutedReport>
+     */
+    public function getAll(): array
+    {
+        return iterator_to_array($this->getEach(), false);
+    }
+
+    /**
+     * Runs each task as it is reached so a caller can stream a report the moment it is ready.
+     *
+     * @return \Generator<int, RoutedReport>
+     */
+    public function getEach(): \Generator
+    {
+        foreach ($this->tasks() as $index => $task) {
+            yield $index => $this->run($task);
+        }
     }
 
     public function compile(): CompiledQuery
     {
-        return $this->pendingFor($this->route())->compile();
+        return $this->pendingFor($this->firstTask())->compile();
     }
 
     /**
@@ -104,10 +138,28 @@ final class PendingRoutedQuery
      */
     public function explain(): array
     {
-        $candidate = $this->route();
-        $explanation = $this->pendingFor($candidate)->explain();
+        $task = $this->firstTask();
+        $explanation = $this->pendingFor($task)->explain();
 
-        return ['entity' => $candidate, ...$explanation];
+        return ['entity' => $task->entity, ...$explanation];
+    }
+
+    /**
+     * @return list<RoutedReport>
+     */
+    public function explainAll(): array
+    {
+        return iterator_to_array($this->explainEach(), false);
+    }
+
+    /**
+     * @return \Generator<int, RoutedReport>
+     */
+    public function explainEach(): \Generator
+    {
+        foreach ($this->tasks() as $index => $task) {
+            yield $index => $this->explainTask($task);
+        }
     }
 
     /**
@@ -118,27 +170,99 @@ final class PendingRoutedQuery
         return $this->resolved;
     }
 
-    private function route(): EntityCandidate
+    /**
+     * Route now and return the data source of the first task, without planning. Lets a
+     * caller report progress between the two model calls; the routing decision is
+     * memoised, so compile() and get() do not repeat it.
+     */
+    public function resolveEntity(): EntityCandidate
+    {
+        return $this->firstTask()->entity;
+    }
+
+    /**
+     * @return list<RoutedTask>
+     */
+    public function tasks(): array
     {
         if ($this->prompt === null || trim($this->prompt) === '') {
             throw MissingPromptException::make();
         }
 
-        return $this->resolved ??= $this->router->route(
+        return $this->tasks ??= $this->router->tasks(
             $this->prompt,
             $this->candidates,
             $this->planner ?? $this->manager->provider(),
         );
     }
 
-    private function pendingFor(EntityCandidate $candidate): PendingQuery
+    private function firstTask(): RoutedTask
     {
-        $constraints = $candidate->constraints;
+        return $this->tasks()[0];
+    }
 
-        $pending = $this->manager->for($candidate->model)
+    private function run(RoutedTask $task): RoutedReport
+    {
+        try {
+            $result = $this->pendingFor($task)->get()->withModel($task->entity->model);
+            $this->resolved ??= $task->entity;
+
+            return new RoutedReport($task->prompt, $task->entity, $result);
+        } catch (UnsupportedQueryException $exception) {
+            return new RoutedReport($task->prompt, $task->entity, error: $exception->error);
+        } catch (QueryValidationException $exception) {
+            return new RoutedReport(
+                $task->prompt,
+                $task->entity,
+                error: new AiError('INVALID_QUERY', $exception->getMessage()),
+                reasons: $exception->errors(),
+            );
+        } catch (Throwable $exception) {
+            return new RoutedReport(
+                $task->prompt,
+                $task->entity,
+                error: new AiError('QUERY_FAILED', $exception->getMessage()),
+            );
+        }
+    }
+
+    private function explainTask(RoutedTask $task): RoutedReport
+    {
+        try {
+            $compiled = $this->pendingFor($task)->compile();
+            $this->resolved ??= $task->entity;
+
+            return new RoutedReport(
+                $task->prompt,
+                $task->entity,
+                result: new QueryResult($compiled->definition, collect(), $compiled),
+            );
+        } catch (UnsupportedQueryException $exception) {
+            return new RoutedReport($task->prompt, $task->entity, error: $exception->error);
+        } catch (QueryValidationException $exception) {
+            return new RoutedReport(
+                $task->prompt,
+                $task->entity,
+                error: new AiError('INVALID_QUERY', $exception->getMessage()),
+                reasons: $exception->errors(),
+            );
+        } catch (Throwable $exception) {
+            return new RoutedReport(
+                $task->prompt,
+                $task->entity,
+                error: new AiError('QUERY_FAILED', $exception->getMessage()),
+            );
+        }
+    }
+
+    private function pendingFor(RoutedTask $task): PendingQuery
+    {
+        $constraints = $task->entity->constraints;
+
+        $pending = $this->manager->for($task->entity->model)
             ->denyFields($constraints->denyFields)
             ->denyRelations($constraints->denyRelations)
-            ->prompt((string) $this->prompt)
+            ->prompt($task->prompt)
             ->actingAs($this->user);
 
         if ($constraints->allowFields !== null) {

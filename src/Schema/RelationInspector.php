@@ -100,6 +100,7 @@ final class RelationInspector
             relatedModel: $related::class,
             relatedTable: $related->getTable(),
             returnsMany: $this->returnsMany($relation),
+            localKey: $relation instanceof BelongsTo ? $relation->getForeignKeyName() : null,
         );
     }
 

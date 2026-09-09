@@ -7,6 +7,7 @@ namespace Prolaxu\IntentQL\Query;
 use Prolaxu\IntentQL\Exceptions\QueryValidationException;
 use Prolaxu\IntentQL\Support\AggregateFunction;
 use Prolaxu\IntentQL\Support\BooleanOperator;
+use Prolaxu\IntentQL\Support\DateGranularity;
 use Prolaxu\IntentQL\Support\Identifier;
 use Prolaxu\IntentQL\Support\Operator;
 use Prolaxu\IntentQL\Support\SortDirection;
@@ -64,6 +65,7 @@ final class QueryDefinitionFactory
             filters: $this->parseFilterNode($this->pick($payload, ['filters', 'where', 'conditions']), 0),
             relationFilters: $this->parseRelationFilters($this->pick($payload, ['relations', 'relation_filters'])),
             groupBy: $this->parseColumns($this->pick($payload, ['group_by', 'groupBy']), 'group_by'),
+            buckets: $this->parseBuckets($this->pick($payload, ['date_buckets', 'dateBuckets', 'buckets', 'group_by_date'])),
             aggregates: $aggregates,
             having: $this->parseHaving($this->pick($payload, ['having']), $aggregates),
             sort: $this->parseSort($this->pick($payload, ['sort', 'order_by', 'orderBy'])),
@@ -314,6 +316,65 @@ final class QueryDefinitionFactory
         }
 
         return $filters;
+    }
+
+    /**
+     * @return list<DateBucket>
+     */
+    private function parseBuckets(mixed $value): array
+    {
+        if ($value === null || $value === []) {
+            return [];
+        }
+
+        if (! is_array($value)) {
+            $this->errors[] = 'The "date_buckets" key must be an array.';
+
+            return [];
+        }
+
+        $buckets = [];
+
+        foreach ($value as $index => $item) {
+            if (! is_array($item)) {
+                $this->errors[] = sprintf('Date bucket #%s must be an object.', (string) $index);
+
+                continue;
+            }
+
+            $field = $item['field'] ?? $item['column'] ?? null;
+
+            if (! Identifier::isColumn($field)) {
+                $this->errors[] = sprintf('Date bucket #%s references an invalid field [%s].', (string) $index, $this->printable($field));
+
+                continue;
+            }
+
+            $granularity = DateGranularity::tryFromLoose($item['granularity'] ?? $item['unit'] ?? $item['period'] ?? null);
+
+            if ($granularity === null) {
+                $this->errors[] = sprintf(
+                    'Date bucket on [%s] uses an unsupported granularity [%s]. Allowed: %s.',
+                    $field,
+                    $this->printable($item['granularity'] ?? $item['unit'] ?? $item['period'] ?? null),
+                    implode(', ', DateGranularity::values()),
+                );
+
+                continue;
+            }
+
+            $alias = $item['as'] ?? $item['alias'] ?? $granularity->value;
+
+            if (! Identifier::isAlias($alias)) {
+                $this->errors[] = sprintf('Date bucket #%s uses an invalid alias [%s].', (string) $index, $this->printable($alias));
+
+                continue;
+            }
+
+            $buckets[] = new DateBucket($field, $granularity, $alias);
+        }
+
+        return $buckets;
     }
 
     /**

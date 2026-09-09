@@ -15,15 +15,24 @@ use Prolaxu\IntentQL\AI\Providers\FakeLanguageModel;
 use Prolaxu\IntentQL\AI\Providers\GeminiProvider;
 use Prolaxu\IntentQL\AI\Providers\OllamaProvider;
 use Prolaxu\IntentQL\AI\Providers\OpenAiProvider;
+use Prolaxu\IntentQL\Compiler\CompiledQuery;
 use Prolaxu\IntentQL\Metadata\EntityMetadata;
+use Prolaxu\IntentQL\Query\QueryResult;
 use Prolaxu\IntentQL\Runtime\EntityCandidate;
 use Prolaxu\IntentQL\Runtime\EntityRouter;
+use Prolaxu\IntentQL\Runtime\QueryExecutor;
 use Prolaxu\IntentQL\Runtime\QueryPipeline;
 use Prolaxu\IntentQL\Schema\SchemaRegistry;
 use Prolaxu\IntentQL\Validation\QueryConstraints;
 
 final class IntentQLManager
 {
+    /**
+     * OpenRouter speaks the OpenAI chat-completions shape, so it reuses that transport
+     * and only differs in base URL and the attribution headers it asks callers to send.
+     */
+    private const OPENROUTER = 'openrouter';
+
     /** @var array<string, Closure(array<string, mixed>, Container): LanguageModel> */
     private array $customCreators = [];
 
@@ -81,6 +90,22 @@ final class IntentQLManager
     public function pipeline(): QueryPipeline
     {
         return $this->pipeline;
+    }
+
+    /**
+     * Run a query that was already compiled. Separating compilation from execution lets a
+     * caller show the plan before the rows arrive, or run a builder it has adjusted.
+     */
+    public function execute(CompiledQuery $compiled, ?string $model = null): QueryResult
+    {
+        $executor = $this->container->make(QueryExecutor::class);
+
+        return new QueryResult(
+            definition: $compiled->definition,
+            data: $executor->run($compiled),
+            compiled: $compiled,
+            model: $model,
+        );
     }
 
     /**
@@ -167,6 +192,7 @@ final class IntentQLManager
         return match ($driver) {
             GeminiProvider::NAME => $this->gemini($settings),
             OpenAiProvider::NAME => $this->openAi($settings, $name),
+            self::OPENROUTER => $this->openRouter($settings, $name),
             OllamaProvider::NAME => $this->ollama($settings),
             default => throw new InvalidArgumentException(
                 "No AI query provider named [{$name}] is configured. Register one with IntentQL::extend()."
@@ -209,6 +235,36 @@ final class IntentQLManager
             temperature: (float) ($settings['temperature'] ?? 0.0),
             maxOutputTokens: isset($settings['max_output_tokens']) ? (int) $settings['max_output_tokens'] : 2048,
             name: $name,
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $settings
+     */
+    private function openRouter(array $settings, string $name): OpenAiProvider
+    {
+        $headers = [];
+
+        if (! empty($settings['site_url'])) {
+            $headers['HTTP-Referer'] = (string) $settings['site_url'];
+        }
+
+        if (! empty($settings['app_name'])) {
+            $headers['X-Title'] = (string) $settings['app_name'];
+        }
+
+        return new OpenAiProvider(
+            http: $this->container->make(HttpFactory::class),
+            apiKey: (string) ($settings['api_key'] ?? ''),
+            model: (string) ($settings['model'] ?? 'google/gemini-2.5-flash'),
+            baseUrl: (string) ($settings['base_url'] ?? 'https://openrouter.ai/api/v1'),
+            timeout: (int) ($settings['timeout'] ?? 60),
+            retries: (int) ($settings['retries'] ?? 2),
+            retryDelay: (int) ($settings['retry_delay'] ?? 500),
+            temperature: (float) ($settings['temperature'] ?? 0.0),
+            maxOutputTokens: isset($settings['max_output_tokens']) ? (int) $settings['max_output_tokens'] : 2048,
+            name: $name,
+            headers: $headers,
         );
     }
 

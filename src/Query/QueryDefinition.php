@@ -17,6 +17,7 @@ final readonly class QueryDefinition implements Arrayable, JsonSerializable
      * @param  list<string>  $select
      * @param  list<RelationFilter>  $relationFilters
      * @param  list<string>  $groupBy
+     * @param  list<DateBucket>  $buckets
      * @param  list<Aggregate>  $aggregates
      * @param  list<Having>  $having
      * @param  list<Sort>  $sort
@@ -27,6 +28,7 @@ final readonly class QueryDefinition implements Arrayable, JsonSerializable
         public ?FilterGroup $filters = null,
         public array $relationFilters = [],
         public array $groupBy = [],
+        public array $buckets = [],
         public array $aggregates = [],
         public array $having = [],
         public array $sort = [],
@@ -36,7 +38,25 @@ final readonly class QueryDefinition implements Arrayable, JsonSerializable
 
     public function isAggregated(): bool
     {
-        return $this->aggregates !== [] || $this->groupBy !== [];
+        return $this->aggregates !== [] || $this->groupBy !== [] || $this->buckets !== [];
+    }
+
+    /**
+     * Columns and bucket aliases a row is grouped by.
+     *
+     * @return list<string>
+     */
+    public function groupedNames(): array
+    {
+        return [...$this->groupBy, ...$this->bucketAliases()];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function bucketAliases(): array
+    {
+        return array_map(static fn (DateBucket $bucket): string => $bucket->alias, $this->buckets);
     }
 
     /**
@@ -67,13 +87,17 @@ final readonly class QueryDefinition implements Arrayable, JsonSerializable
     {
         $fields = [...$this->select, ...$this->groupBy];
 
+        foreach ($this->buckets as $bucket) {
+            $fields[] = $bucket->field;
+        }
+
         foreach ($this->aggregates as $aggregate) {
             if ($aggregate->field !== null) {
                 $fields[] = $aggregate->field;
             }
         }
 
-        $aliases = $this->aggregateAliases();
+        $aliases = [...$this->aggregateAliases(), ...$this->bucketAliases()];
 
         foreach ($this->sort as $sort) {
             if (! in_array($sort->field, $aliases, true)) {
@@ -118,6 +142,7 @@ final readonly class QueryDefinition implements Arrayable, JsonSerializable
             $this->filters,
             $this->relationFilters,
             $this->groupBy,
+            $this->buckets,
             $this->aggregates,
             $this->having,
             $this->sort,
@@ -137,6 +162,7 @@ final readonly class QueryDefinition implements Arrayable, JsonSerializable
             'filters' => $this->filters?->toArray(),
             'relations' => array_map(static fn (RelationFilter $r): array => $r->toArray(), $this->relationFilters),
             'group_by' => $this->groupBy,
+            'date_buckets' => array_map(static fn (DateBucket $b): array => $b->toArray(), $this->buckets),
             'aggregates' => array_map(static fn (Aggregate $a): array => $a->toArray(), $this->aggregates),
             'having' => array_map(static fn (Having $h): array => $h->toArray(), $this->having),
             'sort' => array_map(static fn (Sort $s): array => $s->toArray(), $this->sort),

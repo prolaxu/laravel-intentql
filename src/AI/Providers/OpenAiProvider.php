@@ -16,7 +16,8 @@ use Prolaxu\IntentQL\Prompt\QueryPrompt;
 
 /**
  * Any endpoint speaking the OpenAI chat-completions shape: OpenAI itself, Azure OpenAI,
- * or a self-hosted gateway. Point base_url at the gateway and keep the same engine.
+ * OpenRouter, or a self-hosted gateway. Point base_url at the gateway, add whatever
+ * headers it wants, and the engine downstream is unchanged.
  */
 final readonly class OpenAiProvider implements LanguageModel
 {
@@ -33,6 +34,7 @@ final readonly class OpenAiProvider implements LanguageModel
         private float $temperature = 0.0,
         private ?int $maxOutputTokens = 2048,
         private string $name = self::NAME,
+        private array $headers = [],
     ) {}
 
     public function name(): string
@@ -90,12 +92,17 @@ final readonly class OpenAiProvider implements LanguageModel
         }
 
         try {
-            return $this->http
+            $request = $this->http
                 ->baseUrl(rtrim($this->baseUrl, '/'))
                 ->withToken($this->apiKey)
                 ->timeout($this->timeout)
-                ->retry($this->retries, $this->retryDelay, throw: false)
-                ->post('/chat/completions', $body);
+                ->retry($this->retries, $this->retryDelay, throw: false);
+
+            if ($this->headers !== []) {
+                $request = $request->withHeaders($this->headers);
+            }
+
+            return $request->post('/chat/completions', $body);
         } catch (ConnectionException $exception) {
             throw AiProviderException::unreachable($this->name, $exception);
         }

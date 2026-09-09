@@ -20,6 +20,7 @@ final readonly class Limits
         public int $maxFilterDepth = 5,
         public int $maxInValues = 100,
         public int $maxValueLength = 500,
+        public int $maxTasks = 8,
     ) {}
 
     /**
@@ -43,6 +44,7 @@ final readonly class Limits
             maxFilterDepth: (int) ($config['max_filter_depth'] ?? $defaults->maxFilterDepth),
             maxInValues: (int) ($config['max_in_values'] ?? $defaults->maxInValues),
             maxValueLength: (int) ($config['max_value_length'] ?? $defaults->maxValueLength),
+            maxTasks: (int) ($config['max_tasks'] ?? $defaults->maxTasks),
         );
     }
 

@@ -43,6 +43,7 @@ final readonly class QueryNormalizer
                 $definition->relationFilters,
             ),
             groupBy: $definition->groupBy,
+            buckets: $definition->buckets,
             aggregates: $definition->aggregates,
             having: $definition->having,
             sort: $definition->sort,

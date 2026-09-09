@@ -26,7 +26,12 @@ final readonly class PromptSchemaSerializer
      */
     public function serialize(EntityMetadata $entity, array $relations = []): array
     {
-        $fields = array_map($this->field(...), array_values($entity->fields));
+        $backing = $this->relationColumns($entity);
+
+        $fields = array_map(
+            fn (FieldMetadata $field): array => $this->field($field, $backing),
+            array_values($entity->fields),
+        );
         $types = $this->typesIn($entity->fields);
 
         $serializedRelations = [];
@@ -38,7 +43,7 @@ final readonly class PromptSchemaSerializer
                 'path' => $relation->path,
                 'type' => $relation->type(),
                 'many' => $relation->returnsMany(),
-                'fields' => array_map($this->field(...), $relationFields),
+                'fields' => array_map(fn (FieldMetadata $field): array => $this->field($field), $relationFields),
             ];
 
             $types = [...$types, ...$this->typesIn($relation->entity->fields)];
@@ -55,17 +60,46 @@ final readonly class PromptSchemaSerializer
     }
 
     /**
+     * @param  array<string, array{relation: string, table: string}>  $backing
      * @return array<string, mixed>
      */
-    private function field(FieldMetadata $field): array
+    private function field(FieldMetadata $field, array $backing = []): array
     {
+        $reference = $backing[$field->name] ?? null;
+
         return array_filter([
             'name' => $field->name,
             'type' => $field->logicalType->value,
             'nullable' => $field->nullable,
             'values' => $field->allowedValues,
+            // Without this a planner asked to group "by pipeline" cannot tell that
+            // crm_pipeline_id is the pipeline, and declines instead of using it.
+            'is' => $reference['relation'] ?? null,
+            'references' => $reference['table'] ?? null,
             'note' => $field->comment,
         ], static fn (mixed $value): bool => $value !== null && $value !== [] && $value !== false);
+    }
+
+    /**
+     * Maps each foreign key column to the relation it carries, so the planner can group
+     * or filter by a related thing using the column that actually exists.
+     *
+     * @return array<string, array{relation: string, table: string}>
+     */
+    private function relationColumns(EntityMetadata $entity): array
+    {
+        $backing = [];
+
+        foreach ($entity->relations as $relation) {
+            if ($relation->localKey !== null && $entity->hasField($relation->localKey)) {
+                $backing[$relation->localKey] = [
+                    'relation' => $relation->name,
+                    'table' => $relation->relatedTable,
+                ];
+            }
+        }
+
+        return $backing;
     }
 
     /**

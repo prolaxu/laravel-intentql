@@ -39,6 +39,7 @@ final readonly class QueryValidator
             ...$this->validateEntity($definition, $entity),
             ...$this->validateSelect($definition, $entity),
             ...$this->validateGroupBy($definition, $entity),
+            ...$this->validateBuckets($definition, $entity),
             ...$this->aggregates->validate($entity, $definition->aggregates),
             ...$this->validateProjectionConsistency($definition),
             ...$this->validateHaving($definition, $entity),
@@ -123,6 +124,70 @@ final readonly class QueryValidator
         foreach ($definition->groupBy as $column) {
             [, $columnErrors] = $this->fields->resolve($entity, $column, 'the group by list');
             $errors = [...$errors, ...$columnErrors];
+        }
+
+        return $errors;
+    }
+
+    /**
+     * A bucket collapses a date column to a period, so the column must actually be
+     * temporal and the alias must not collide with anything already in the row.
+     *
+     * @return list<string>
+     */
+    private function validateBuckets(QueryDefinition $definition, EntityMetadata $entity): array
+    {
+        if ($definition->buckets === []) {
+            return [];
+        }
+
+        if (count($definition->buckets) > $this->limits->maxGroupBy) {
+            return [sprintf(
+                'The query declares %d date buckets, exceeding the maximum of %d.',
+                count($definition->buckets),
+                $this->limits->maxGroupBy,
+            )];
+        }
+
+        $errors = [];
+        $seen = [];
+
+        foreach ($definition->buckets as $bucket) {
+            if (isset($seen[$bucket->alias])) {
+                $errors[] = sprintf('Date bucket alias [%s] is declared more than once.', $bucket->alias);
+
+                continue;
+            }
+
+            $seen[$bucket->alias] = true;
+
+            if ($entity->hasField($bucket->alias)) {
+                $errors[] = sprintf(
+                    'Date bucket alias [%s] collides with a real column on [%s]; pick a distinct alias.',
+                    $bucket->alias,
+                    $entity->table,
+                );
+            }
+
+            if (in_array($bucket->alias, $definition->aggregateAliases(), true)) {
+                $errors[] = sprintf('Date bucket alias [%s] collides with an aggregate alias.', $bucket->alias);
+            }
+
+            [$field, $fieldErrors] = $this->fields->resolve($entity, $bucket->field, 'a date bucket');
+
+            if ($field === null) {
+                $errors = [...$errors, ...$fieldErrors];
+
+                continue;
+            }
+
+            if (! $field->logicalType->isTemporal()) {
+                $errors[] = sprintf(
+                    'Date bucket on [%s] requires a date or datetime field, but it is [%s].',
+                    $field->name,
+                    $field->logicalType->value,
+                );
+            }
         }
 
         return $errors;
@@ -232,7 +297,7 @@ final readonly class QueryValidator
             )];
         }
 
-        $aliases = $definition->aggregateAliases();
+        $aliases = [...$definition->aggregateAliases(), ...$definition->bucketAliases()];
         $errors = [];
 
         foreach ($definition->sort as $sort) {
@@ -257,7 +322,7 @@ final readonly class QueryValidator
         }
 
         if ($definition->isAggregated()) {
-            if (in_array($sort->field, $definition->groupBy, true)) {
+            if (in_array($sort->field, $definition->groupedNames(), true)) {
                 return [];
             }
 

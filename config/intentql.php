@@ -42,6 +42,20 @@ return [
             'max_output_tokens' => (int) env('OPENAI_MAX_OUTPUT_TOKENS', 2048),
         ],
 
+        'openrouter' => [
+            'driver' => 'openrouter',
+            'api_key' => env('OPENROUTER_API_KEY'),
+            'model' => env('OPENROUTER_MODEL', 'google/gemini-2.5-flash'),
+            'base_url' => env('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1'),
+            'timeout' => (int) env('OPENROUTER_TIMEOUT', 60),
+            'retries' => (int) env('OPENROUTER_RETRIES', 2),
+            'temperature' => (float) env('OPENROUTER_TEMPERATURE', 0),
+            'max_output_tokens' => (int) env('OPENROUTER_MAX_OUTPUT_TOKENS', 2048),
+            // Optional attribution, shown on openrouter.ai activity.
+            'site_url' => env('OPENROUTER_SITE_URL'),
+            'app_name' => env('OPENROUTER_APP_NAME'),
+        ],
+
         'ollama' => [
             'driver' => 'ollama',
             'model' => env('OLLAMA_MODEL', 'llama3.1'),
@@ -78,6 +92,7 @@ return [
         'max_filter_depth' => 5,
         'max_in_values' => 100,
         'max_value_length' => 500,
+        'max_tasks' => 8,
     ],
 
     /*
@@ -142,6 +157,22 @@ return [
     'prompt' => [
         'include_relations' => true,
         'max_relation_fields' => 25,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Labels
+    |--------------------------------------------------------------------------
+    |
+    | Grouping "by pipeline" necessarily groups by crm_pipeline_id, so results come back
+    | keyed by number. LabelResolver looks the ids up in one extra query per column so a
+    | caller can show names instead.
+    |
+    */
+
+    'labels' => [
+        'enabled' => true,
+        'max_ids_per_column' => 500,
     ],
 
     /*

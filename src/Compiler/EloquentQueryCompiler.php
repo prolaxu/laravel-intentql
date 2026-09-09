@@ -11,11 +11,13 @@ use Prolaxu\IntentQL\Compiler\Contracts\QueryCompiler;
 use Prolaxu\IntentQL\Exceptions\UnsafeQueryException;
 use Prolaxu\IntentQL\Metadata\EntityMetadata;
 use Prolaxu\IntentQL\Query\Aggregate;
+use Prolaxu\IntentQL\Query\DateBucket;
 use Prolaxu\IntentQL\Query\Filter;
 use Prolaxu\IntentQL\Query\FilterGroup;
 use Prolaxu\IntentQL\Query\FilterNode;
 use Prolaxu\IntentQL\Query\QueryDefinition;
 use Prolaxu\IntentQL\Query\RelationFilter;
+use Prolaxu\IntentQL\Support\DateGranularity;
 use Prolaxu\IntentQL\Support\Identifier;
 use Prolaxu\IntentQL\Support\Operator;
 
@@ -92,6 +94,12 @@ final class EloquentQueryCompiler implements QueryCompiler
                 },
                 $columns,
             ));
+        }
+
+        foreach ($definition->buckets as $bucket) {
+            $builder->selectRaw(
+                $this->bucketExpression($builder, $bucket).' as '.$this->grammar($builder)->wrap($bucket->alias)
+            );
         }
 
         foreach ($definition->aggregates as $aggregate) {
@@ -229,6 +237,60 @@ final class EloquentQueryCompiler implements QueryCompiler
             $this->assertIdentifier($column);
             $builder->groupBy($builder->qualifyColumn($column));
         }
+
+        // Grouped by the expression rather than the alias: alias references in GROUP BY
+        // are a MySQL extension, not portable SQL.
+        foreach ($definition->buckets as $bucket) {
+            $builder->groupByRaw($this->bucketExpression($builder, $bucket));
+        }
+    }
+
+    /**
+     * Collapses a date column to a sortable period label. Every part of the expression is
+     * chosen here: the format comes from an enum and the column is grammar-quoted, so
+     * nothing the planner supplied reaches the statement as text.
+     */
+    private function bucketExpression(Builder $builder, DateBucket $bucket): string
+    {
+        $this->assertIdentifier($bucket->field);
+
+        $column = $this->grammar($builder)->wrap($builder->qualifyColumn($bucket->field));
+        $driver = $builder->getConnection()->getDriverName();
+
+        return match ($driver) {
+            'pgsql' => sprintf("to_char(%s, '%s')", $column, match ($bucket->granularity) {
+                DateGranularity::DAY => 'YYYY-MM-DD',
+                DateGranularity::WEEK => 'IYYY-"W"IW',
+                DateGranularity::MONTH => 'YYYY-MM',
+                DateGranularity::QUARTER => 'YYYY-"Q"Q',
+                DateGranularity::YEAR => 'YYYY',
+            }),
+            'sqlsrv' => sprintf("format(%s, '%s')", $column, match ($bucket->granularity) {
+                DateGranularity::DAY => 'yyyy-MM-dd',
+                DateGranularity::WEEK => 'yyyy-\\Www',
+                DateGranularity::MONTH => 'yyyy-MM',
+                DateGranularity::QUARTER => 'yyyy-\\Qq',
+                DateGranularity::YEAR => 'yyyy',
+            }),
+            'sqlite' => match ($bucket->granularity) {
+                DateGranularity::DAY => sprintf("strftime('%%Y-%%m-%%d', %s)", $column),
+                DateGranularity::WEEK => sprintf("strftime('%%Y-W%%W', %s)", $column),
+                DateGranularity::MONTH => sprintf("strftime('%%Y-%%m', %s)", $column),
+                DateGranularity::QUARTER => sprintf(
+                    "strftime('%%Y', %s) || '-Q' || ((cast(strftime('%%m', %s) as integer) + 2) / 3)",
+                    $column,
+                    $column,
+                ),
+                DateGranularity::YEAR => sprintf("strftime('%%Y', %s)", $column),
+            },
+            default => match ($bucket->granularity) {
+                DateGranularity::DAY => sprintf("date_format(%s, '%%Y-%%m-%%d')", $column),
+                DateGranularity::WEEK => sprintf("date_format(%s, '%%x-W%%v')", $column),
+                DateGranularity::MONTH => sprintf("date_format(%s, '%%Y-%%m')", $column),
+                DateGranularity::QUARTER => sprintf("concat(year(%s), '-Q', quarter(%s))", $column, $column),
+                DateGranularity::YEAR => sprintf("date_format(%s, '%%Y')", $column),
+            },
+        };
     }
 
     /**
@@ -255,7 +317,7 @@ final class EloquentQueryCompiler implements QueryCompiler
 
     private function applySorting(Builder $builder, QueryDefinition $definition): void
     {
-        $aliases = $definition->aggregateAliases();
+        $aliases = [...$definition->aggregateAliases(), ...$definition->bucketAliases()];
 
         foreach ($definition->sort as $sort) {
             $this->assertIdentifier($sort->field);

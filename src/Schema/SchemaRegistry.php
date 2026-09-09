@@ -15,7 +15,12 @@ use Prolaxu\IntentQL\Metadata\EntityMetadata;
  */
 final class SchemaRegistry
 {
-    private const CACHE_VERSION = 'v1';
+    /**
+     * Bump whenever the cached metadata shape changes: entries written by an older
+     * release rehydrate into the new DTOs with the new fields silently missing, and
+     * flush() can only forget models this instance has already resolved.
+     */
+    private const CACHE_VERSION = 'v2';
 
     /** @var array<string, EntityMetadata> */
     private array $resolved = [];
