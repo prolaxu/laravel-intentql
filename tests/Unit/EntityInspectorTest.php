@@ -2,8 +2,12 @@
 
 declare(strict_types=1);
 
+use Prolaxu\IntentQL\Exceptions\EntityNotInspectableException;
 use Prolaxu\IntentQL\Metadata\EntityMetadata;
+use Prolaxu\IntentQL\Schema\Contracts\SchemaInspector;
 use Prolaxu\IntentQL\Schema\EntityInspector;
+use Prolaxu\IntentQL\Schema\ModelInspector;
+use Prolaxu\IntentQL\Schema\RelationInspector;
 use Prolaxu\IntentQL\Support\FieldType;
 use Prolaxu\IntentQL\Tests\Fixtures\Models\Customer;
 use Prolaxu\IntentQL\Tests\Fixtures\Models\Order;
@@ -109,3 +113,32 @@ it('drops hidden fields when asked', function (): void {
         ->and($metadata->fieldNames())->not->toContain('remember_token')
         ->and($metadata->fieldNames())->toContain('email');
 });
+
+it('fails loudly when the table reports no columns', function (): void {
+    $inspector = new EntityInspector(
+        app(ModelInspector::class),
+        app(RelationInspector::class),
+        new class implements SchemaInspector
+        {
+            public function columns(string $table, ?string $connection = null): array
+            {
+                return [];
+            }
+
+            public function indexes(string $table, ?string $connection = null): array
+            {
+                return [];
+            }
+
+            public function foreignKeys(string $table, ?string $connection = null): array
+            {
+                return [];
+            }
+        },
+    );
+
+    $inspector->inspect(Order::class);
+})->throws(
+    EntityNotInspectableException::class,
+    'Table [orders] reported no columns',
+);

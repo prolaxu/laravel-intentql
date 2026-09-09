@@ -230,7 +230,12 @@ The package inspects both halves of a model and merges them:
 | Model | casts, `$fillable`/`$guarded`, `$hidden`, table, connection, soft deletes, relations |
 
 A cast wins over the storage type, so a `tinyint` cast to `boolean` is filtered as a
-boolean, and a `decimal` cast column is filtered as a number.
+boolean, and a `decimal` cast column is filtered as a number. Absent a cast, MySQL's
+`tinyint(1)` is read as a boolean, since that is how `BOOL` is stored.
+
+A table that reports no columns raises `EntityNotInspectableException` rather than
+producing an empty schema — usually a sign the model points at a database that is not
+the active connection.
 
 ```php
 $metadata = IntentQL::inspect(Order::class);

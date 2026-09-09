@@ -12,7 +12,10 @@ it('normalizes database types into logical types', function (string $databaseTyp
 })->with([
     ['varchar(255)', FieldType::STRING],
     ['bigint', FieldType::INTEGER],
-    ['tinyint(1)', FieldType::INTEGER],
+    ['tinyint(1)', FieldType::BOOLEAN],
+    ['tinyint(1) unsigned', FieldType::BOOLEAN],
+    ['tinyint(4)', FieldType::INTEGER],
+    ['tinyint', FieldType::INTEGER],
     ['decimal(12,2)', FieldType::NUMBER],
     ['numeric', FieldType::NUMBER],
     ['double precision', FieldType::NUMBER],

@@ -18,7 +18,15 @@ enum FieldType: string
 
     public static function fromDatabaseType(string $databaseType): self
     {
-        $normalized = strtolower(trim(strtok($databaseType, '(') ?: $databaseType));
+        $declared = strtolower(trim($databaseType));
+
+        // MySQL and MariaDB spell BOOL as tinyint(1); a genuinely small integer is
+        // declared with any other display width.
+        if (str_starts_with($declared, 'tinyint(1)')) {
+            return self::BOOLEAN;
+        }
+
+        $normalized = strtok($declared, '(') ?: $declared;
 
         return match ($normalized) {
             'bool', 'boolean', 'bit' => self::BOOLEAN,

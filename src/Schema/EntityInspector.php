@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Prolaxu\IntentQL\Schema;
 
+use Prolaxu\IntentQL\Exceptions\EntityNotInspectableException;
 use Prolaxu\IntentQL\Metadata\EntityMetadata;
 use Prolaxu\IntentQL\Metadata\FieldMetadata;
 use Prolaxu\IntentQL\Metadata\IndexMetadata;
@@ -51,6 +52,14 @@ final readonly class EntityInspector
             );
         }
 
+        if ($fields === []) {
+            throw EntityNotInspectableException::noColumns(
+                $definition->model,
+                $definition->table,
+                $definition->connection,
+            );
+        }
+
         return new EntityMetadata(
             model: $definition->model,
             table: $definition->table,
@@ -86,7 +95,7 @@ final readonly class EntityInspector
             }
         }
 
-        return FieldType::fromDatabaseType($column->typeName);
+        return FieldType::fromDatabaseType($column->type);
     }
 
     /**
