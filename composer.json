@@ -1,0 +1,68 @@
+{
+    "name": "prolaxu/laravel-intentql",
+    "description": "IntentQL turns natural-language prompts into safe, validated Laravel database queries. The language model plans; it never writes SQL.",
+    "keywords": [
+        "laravel",
+        "ai",
+        "llm",
+        "intentql",
+        "gemini",
+        "ollama",
+        "query-builder",
+        "natural-language",
+        "text-to-sql"
+    ],
+    "homepage": "https://github.com/prolaxu/laravel-intentql",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Laxman Adhikari",
+            "email": "adhikarilaxu0001@gmail.com"
+        }
+    ],
+    "require": {
+        "php": "^8.2",
+        "illuminate/contracts": "^11.0|^12.0",
+        "illuminate/database": "^11.0|^12.0",
+        "illuminate/http": "^11.0|^12.0",
+        "illuminate/support": "^11.0|^12.0",
+        "nesbot/carbon": "^2.72|^3.0"
+    },
+    "require-dev": {
+        "orchestra/testbench": "^9.0|^10.0",
+        "pestphp/pest": "^2.34|^3.0",
+        "laravel/pint": "^1.15"
+    },
+    "autoload": {
+        "psr-4": {
+            "Prolaxu\\IntentQL\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Prolaxu\\IntentQL\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "vendor/bin/pest",
+        "lint": "vendor/bin/pint"
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Prolaxu\\IntentQL\\IntentQLServiceProvider"
+            ],
+            "aliases": {
+                "IntentQL": "Prolaxu\\IntentQL\\Facades\\IntentQL"
+            }
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
