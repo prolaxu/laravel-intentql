@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Contracts\Cache\Factory;
 use Illuminate\Support\Facades\Cache;
+use Prolaxu\IntentQL\Exceptions\EntityNotInspectableException;
 use Prolaxu\IntentQL\Facades\IntentQL;
 use Prolaxu\IntentQL\Metadata\EntityMetadata;
 use Prolaxu\IntentQL\Schema\ColumnDefinition;
@@ -132,4 +133,19 @@ it('normalizes database enum columns into allowed values', function (): void {
 
     expect($reflection->invoke($inspector, "enum('pending','completed')"))->toBe(['pending', 'completed'])
         ->and($reflection->invoke($inspector, 'varchar(255)'))->toBe([]);
+});
+
+it('rejects and evicts a cached entry that holds no fields', function (): void {
+    [$registry] = countingRegistry(true);
+    $key = 'intentql_test_schema:v1:'.str_replace('\\', '.', Order::class);
+
+    Cache::forever($key, ['model' => Order::class, 'table' => 'orders', 'fields' => []]);
+
+    try {
+        $registry->get(Order::class);
+        $this->fail('Expected an EntityNotInspectableException.');
+    } catch (EntityNotInspectableException $exception) {
+        expect($exception->getMessage())->toContain('Table [orders] reported no columns')
+            ->and(Cache::has($key))->toBeFalse();
+    }
 });

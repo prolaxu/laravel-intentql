@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Prolaxu\IntentQL\Schema;
 
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
+use Prolaxu\IntentQL\Exceptions\EntityNotInspectableException;
 use Prolaxu\IntentQL\Metadata\EntityMetadata;
 
 /**
@@ -44,7 +45,17 @@ final class SchemaRegistry
             fn (): array => $this->inspector->inspect($model)->toArray(),
         );
 
-        return $this->resolved[$model] = EntityMetadata::fromArray($cached);
+        $metadata = EntityMetadata::fromArray($cached);
+
+        // An entry cached before the table existed, or by an older release, would hand
+        // back an empty schema that silently widens nothing and answers nothing.
+        if ($metadata->fields === []) {
+            $this->forget($model);
+
+            throw EntityNotInspectableException::noColumns($model, $metadata->table, $metadata->connection);
+        }
+
+        return $this->resolved[$model] = $metadata;
     }
 
     public function forget(string $model): void
