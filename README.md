@@ -3,6 +3,7 @@
 **Ask your Laravel database a question in plain English. Get a safe, validated query back.**
 
 [![Latest Version](https://img.shields.io/packagist/v/prolaxu/laravel-intentql.svg)](https://packagist.org/packages/prolaxu/laravel-intentql)
+[![tests](https://github.com/prolaxu/laravel-intentql/actions/workflows/tests.yml/badge.svg)](https://github.com/prolaxu/laravel-intentql/actions/workflows/tests.yml)
 [![License](https://img.shields.io/packagist/l/prolaxu/laravel-intentql.svg)](LICENSE)
 
 ```php
