@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Prolaxu\IntentQL\Schema;
 
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
+use Illuminate\Support\Str;
 use Prolaxu\IntentQL\Exceptions\EntityNotInspectableException;
 use Prolaxu\IntentQL\Metadata\EntityMetadata;
 
@@ -24,6 +25,8 @@ final class SchemaRegistry
 
     /** @var array<string, EntityMetadata> */
     private array $resolved = [];
+
+    private ?string $generation = null;
 
     public function __construct(
         private readonly EntityInspector $inspector,
@@ -72,22 +75,31 @@ final class SchemaRegistry
         }
     }
 
+    /**
+     * Moves every key to a new generation. Deleting entries one by one would miss the
+     * models this process never loaded, which is all of them in a deploy script.
+     */
     public function flush(): void
     {
-        $models = array_keys($this->resolved);
         $this->resolved = [];
 
         if (! $this->enabled) {
             return;
         }
 
-        foreach ($models as $model) {
-            $this->cache->store($this->store)->forget($this->key($model));
-        }
+        $this->generation = Str::random(12).':';
+        $this->cache->store($this->store)->forever($this->generationKey(), $this->generation);
     }
 
     private function key(string $model): string
     {
-        return $this->prefix.self::CACHE_VERSION.':'.str_replace('\\', '.', $model);
+        $this->generation ??= (string) $this->cache->store($this->store)->get($this->generationKey(), '');
+
+        return $this->prefix.self::CACHE_VERSION.':'.$this->generation.str_replace('\\', '.', $model);
+    }
+
+    private function generationKey(): string
+    {
+        return $this->prefix.'generation';
     }
 }

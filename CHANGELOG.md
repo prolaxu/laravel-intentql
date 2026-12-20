@@ -5,6 +5,38 @@ All notable changes to `prolaxu/laravel-intentql` are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+
+- A caller's `scope()` and any relation filter now apply to every branch of a plan
+  whose top-level filters are joined with "or". Before this, they only applied to the
+  last condition, so a tenant scope could return rows belonging to other tenants.
+  **If you use `scope()` to separate users or tenants, please update.**
+- Field rules set with `allowFields()` and `denyFields()` now hold when a relation path
+  leads back to the same table, such as `customer.orders` from `Order`.
+- Relations in a model's `$with` are no longer loaded into results, because that skipped
+  the relation and field rules. Add `->with(...)` in your scope if you want them.
+
+### Added
+
+- Laravel 13 support
+- `php artisan intentql:clear`
+- `QueryResult::$response` now holds the model response, including token usage
+- CI runs on Laravel 11, 12 and 13, and runs the query tests on MySQL and PostgreSQL
+
+### Fixed
+
+- A date without a time now means the whole day on a datetime column. "Up to 15 March"
+  used to stop at midnight and miss everything on the 15th.
+- Dates are converted to the application timezone before comparing when
+  `dates.timezone` is set to a different one.
+- `clearSchemaCache()` with no model now clears every cached model. It used to clear only
+  the ones already loaded in the same process, so it did nothing in a deploy script.
+- `contains`, `starts_with` and `ends_with` ignore case on PostgreSQL.
+- Week and quarter trends on SQL Server, where every week of a year got the same label.
+- Week labels on SQLite now use ISO weeks, the same as the other databases.
+
 ## [0.1.0] - 2026-09-10
 
 First public release.
@@ -57,4 +89,5 @@ model plans; it never writes SQL and never sees a database connection.
 - Configurable structural limits, and an implicit `select *` is refused when field
   restrictions are in force
 
+[Unreleased]: https://github.com/prolaxu/laravel-intentql/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/prolaxu/laravel-intentql/releases/tag/v0.1.0

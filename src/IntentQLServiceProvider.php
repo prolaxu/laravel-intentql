@@ -12,6 +12,7 @@ use Illuminate\Support\ServiceProvider;
 use Prolaxu\IntentQL\Compiler\Contracts\QueryCompiler;
 use Prolaxu\IntentQL\Compiler\DateRangeResolver;
 use Prolaxu\IntentQL\Compiler\EloquentQueryCompiler;
+use Prolaxu\IntentQL\Console\ClearSchemaCacheCommand;
 use Prolaxu\IntentQL\Prompt\EntityCatalogPromptBuilder;
 use Prolaxu\IntentQL\Prompt\PromptSchemaSerializer;
 use Prolaxu\IntentQL\Prompt\QueryPromptBuilder;
@@ -70,6 +71,8 @@ final class IntentQLServiceProvider extends ServiceProvider
             $this->publishes([
                 __DIR__.'/../config/intentql.php' => $this->app->configPath('intentql.php'),
             ], 'intentql-config');
+
+            $this->commands([ClearSchemaCacheCommand::class]);
         }
     }
 

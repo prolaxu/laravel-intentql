@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Prolaxu\IntentQL\Runtime;
 
 use Illuminate\Contracts\Events\Dispatcher;
+use Prolaxu\IntentQL\AI\DTO\AiResponse;
 use Prolaxu\IntentQL\AI\Exceptions\UnsupportedQueryException;
 use Prolaxu\IntentQL\Compiler\CompiledQuery;
 use Prolaxu\IntentQL\Compiler\Contracts\QueryCompiler;
@@ -54,7 +55,7 @@ final readonly class QueryPipeline
 
     public function execute(QueryRequest $request): QueryResult
     {
-        [$context, $compiled] = $this->planAndCompile($request);
+        [$context, $compiled, $response] = $this->planAndCompile($request);
 
         $startedAt = microtime(true);
         $data = $this->executor->run($compiled);
@@ -62,11 +63,11 @@ final readonly class QueryPipeline
 
         $this->events?->dispatch(new QueryExecuted($context, $compiled, $data->count(), $duration));
 
-        return new QueryResult($compiled->definition, $data, $compiled);
+        return new QueryResult($compiled->definition, $data, $compiled, $response);
     }
 
     /**
-     * @return array{QueryContext, CompiledQuery}
+     * @return array{QueryContext, CompiledQuery, AiResponse}
      */
     private function planAndCompile(QueryRequest $request): array
     {
@@ -74,16 +75,20 @@ final readonly class QueryPipeline
         $entity = $this->narrowedEntity($request->model, $constraints);
         $context = new QueryContext($request->model, $entity, $constraints, $request->prompt, $request->user);
 
-        $compiled = $this->compiler->compile($this->plan($context, $request), $entity);
+        [$definition, $response] = $this->plan($context, $request);
+        $compiled = $this->compiler->compile($definition, $entity);
 
         if ($request->scope !== null) {
             ($request->scope)($compiled->builder());
         }
 
-        return [$context, $compiled];
+        return [$context, $compiled, $response];
     }
 
-    private function plan(QueryContext $context, QueryRequest $request): QueryDefinition
+    /**
+     * @return array{QueryDefinition, AiResponse}
+     */
+    private function plan(QueryContext $context, QueryRequest $request): array
     {
         $prompt = $this->prompts->build($context->entity, $context->constraints, $request->prompt);
         $response = $request->planner->generate($prompt);
@@ -100,7 +105,7 @@ final readonly class QueryPipeline
 
         $this->events?->dispatch(new QueryPlanned($context, $definition, $response));
 
-        return $definition;
+        return [$definition, $response];
     }
 
     private function effectiveConstraints(QueryConstraints $constraints): QueryConstraints

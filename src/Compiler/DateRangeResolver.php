@@ -16,6 +16,8 @@ use Prolaxu\IntentQL\Support\Operator;
  */
 final readonly class DateRangeResolver
 {
+    private const DATE_ONLY = '/^\d{4}-\d{2}-\d{2}$/';
+
     private const WEEKDAYS = [
         'sunday' => CarbonImmutable::SUNDAY,
         'monday' => CarbonImmutable::MONDAY,
@@ -30,6 +32,29 @@ final readonly class DateRangeResolver
         private Clock $clock,
         private string $weekStartsAt = 'monday',
     ) {}
+
+    /**
+     * The same range, expressed in the timezone Eloquent stores datetimes in.
+     */
+    public function resolveStored(Operator $operator): DateRange
+    {
+        return $this->resolve($operator)->inTimezone($this->storageTimezone());
+    }
+
+    /**
+     * The moments a written date covers, in storage time: the whole day for "2026-03-15",
+     * a single instant once a time is given.
+     */
+    public function span(string $date): DateRange
+    {
+        $moment = CarbonImmutable::parse($date, $this->clock->now()->getTimezone());
+
+        $range = preg_match(self::DATE_ONLY, trim($date)) === 1
+            ? new DateRange($moment->startOfDay(), $moment->endOfDay())
+            : new DateRange($moment, $moment);
+
+        return $range->inTimezone($this->storageTimezone());
+    }
 
     public function resolve(Operator $operator): DateRange
     {
@@ -64,6 +89,11 @@ final readonly class DateRangeResolver
                 sprintf('operator [%s] is not a relative date operator.', $operator->value),
             ),
         };
+    }
+
+    private function storageTimezone(): string
+    {
+        return date_default_timezone_get();
     }
 
     private function endOfWeekFor(int $weekStart): int
