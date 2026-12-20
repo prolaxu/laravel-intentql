@@ -5,7 +5,7 @@ All notable changes to `prolaxu/laravel-intentql` are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-20
 
 ### Security
 
@@ -20,13 +20,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Columns from related tables, such as `customer.country`, in select, filters, grouping,
+  sorting, aggregates and trends. Follows `belongsTo` relations only, so totals are never
+  counted twice.
+- Totals over related records for each row, such as what each customer spent
+- Filters on a single aggregate, and a `percent` aggregate
+- `within_last`, `within_next` and `older_than`, which take a length such as "90 days"
+- Whole months and years as dates: "2026-03" and "2025"
+- A filter or total written on a related field, such as `tags.name`, is moved to the relation
+  when it can only mean one thing
+- A rejected plan is sent back to the model once with the reasons. See
+  `planner.repair_attempts` and the `QueryPlanRejected` event.
 - Laravel 13 support
 - `php artisan intentql:clear`
 - `QueryResult::$response` now holds the model response, including token usage
 - CI runs on Laravel 11, 12 and 13, and runs the query tests on MySQL and PostgreSQL
 
+### Changed
+
+- The default model for Gemini and OpenRouter is now Gemini 3.5 Flash-Lite. Google has closed
+  `gemini-2.5-flash` to new users, so a fresh install failed on its first question. If you
+  set `GEMINI_MODEL` or published the config file, change it there.
+- The output limit for Gemini and OpenRouter is 8,192 tokens, which leaves room for models
+  that think before they answer
+- The planner instructions are rewritten, and the schema is sent as compact JSON
+- Ollama now gets a 16,384 token context by default. Its own default was small enough to
+  cut off the reply on bigger schemas.
+- Dates must be written as year, month, day. "15/03/2026" and words such as "yesterday"
+  are rejected as values instead of being guessed.
+
 ### Fixed
 
+- Parts of a plan in the wrong place were skipped without a word, so a condition could go
+  missing and the answer was wrong. They are now reported, and the model gets to correct them.
+- A date that doesn't exist, such as "2026-02-31", is rejected. It used to become 3 March.
+- A bare year such as "2025" was read as 20:25 today.
+- "Customers without more than 5 orders" ignored the number.
+- "Highest first" put rows with no value at the top on PostgreSQL.
+- Values too large for a column, `distinct` counts with no field, and text with null bytes
+  now give an answer or a validation error instead of a database error.
 - A date without a time now means the whole day on a datetime column. "Up to 15 March"
   used to stop at midnight and miss everything on the 15th.
 - Dates are converted to the application timezone before comparing when
@@ -89,5 +121,5 @@ model plans; it never writes SQL and never sees a database connection.
 - Configurable structural limits, and an implicit `select *` is refused when field
   restrictions are in force
 
-[Unreleased]: https://github.com/prolaxu/laravel-intentql/compare/v0.1.0...HEAD
+[0.2.0]: https://github.com/prolaxu/laravel-intentql/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/prolaxu/laravel-intentql/releases/tag/v0.1.0

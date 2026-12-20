@@ -14,6 +14,11 @@ final class OperatorValidator
      */
     public function validate(FieldMetadata $field, Operator $operator): array
     {
+        // The label is what a planner sees, but a number is what the column holds.
+        if ($operator->expectsText() && array_filter($field->valueMap, is_int(...)) !== []) {
+            return [sprintf('Operator [%s] cannot search [%s]; compare it with "=" or "in".', $operator->value, $field->name)];
+        }
+
         if ($operator->supports($field->logicalType)) {
             return [];
         }

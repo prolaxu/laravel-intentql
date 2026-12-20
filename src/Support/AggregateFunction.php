@@ -11,6 +11,7 @@ enum AggregateFunction: string
     case AVG = 'avg';
     case MIN = 'min';
     case MAX = 'max';
+    case PERCENT = 'percent';
 
     public static function tryFromLoose(mixed $value): ?self
     {
@@ -25,6 +26,7 @@ enum AggregateFunction: string
             'total' => self::SUM,
             'minimum' => self::MIN,
             'maximum' => self::MAX,
+            'percentage', 'pct', 'rate' => self::PERCENT,
             'count_distinct' => self::COUNT,
             default => null,
         };
@@ -40,13 +42,13 @@ enum AggregateFunction: string
 
     public function allowsMissingField(): bool
     {
-        return $this === self::COUNT;
+        return $this === self::COUNT || $this === self::PERCENT;
     }
 
     public function supports(FieldType $type): bool
     {
         return match ($this) {
-            self::COUNT => true,
+            self::COUNT, self::PERCENT => true,
             self::SUM, self::AVG => $type->isNumeric(),
             self::MIN, self::MAX => $type->isNumeric() || $type->isTemporal() || $type->isTextual(),
         };
@@ -64,7 +66,7 @@ enum AggregateFunction: string
     {
         return match ($this) {
             self::COUNT => FieldType::INTEGER,
-            self::AVG => FieldType::NUMBER,
+            self::AVG, self::PERCENT => FieldType::NUMBER,
             self::SUM => $operand === FieldType::INTEGER ? FieldType::INTEGER : FieldType::NUMBER,
             self::MIN, self::MAX => $operand,
         };

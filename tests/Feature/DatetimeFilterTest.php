@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Prolaxu\IntentQL\Compiler\DateRangeResolver;
+use Prolaxu\IntentQL\Exceptions\QueryValidationException;
 use Prolaxu\IntentQL\Facades\IntentQL;
 use Prolaxu\IntentQL\Support\Clock;
 use Prolaxu\IntentQL\Support\FrozenClock;
@@ -76,3 +77,30 @@ it('resolves dates in the configured timezone and compares them in storage time'
     'today' => ['today', null],
     'written date' => ['=', '2026-03-16'],
 ]);
+
+it('understands a whole month, a whole year and a length of time', function (string $operator, mixed $value, array $expected): void {
+    app()->instance(Clock::class, new FrozenClock('2026-03-15 12:00:00'));
+    app()->forgetInstance(DateRangeResolver::class);
+    placeOrders('2025-12-31 23:59:00', '2026-02-28 10:00:00', '2026-03-14 10:00:00');
+
+    expect(ordersPlaced($operator, $value))->toBe($expected);
+})->with([
+    'year' => ['=', '2025', [1]],
+    'year as a number' => ['=', 2026, [2, 3]],
+    'month' => ['=', '2026-02', [2]],
+    'after a month' => ['>', '2026-02', [3]],
+    'within last' => ['within_last', '15 days', [2, 3]],
+    'within last hours' => ['within_last', '27 hours', [3]],
+    'older than' => ['older_than', '1 month', [1]],
+    'written into the operator' => ['last_2_days', null, [3]],
+    'within next' => ['within_next', '1 week', []],
+]);
+
+it('refuses dates that do not exist instead of guessing', function (mixed $value): void {
+    ordersPlaced('=', $value);
+})->with(['2026-02-31', '0000-00-00', '15/03/2026', 'yesterday', '2026-03-15 25:00:00', 9223372036854775807])
+    ->throws(QueryValidationException::class, 'expects a date');
+
+it('refuses a window that is not a length of time', function (mixed $value): void {
+    ordersPlaced('within_last', $value);
+})->with(['soon', '0 days', '9999 years', 7])->throws(QueryValidationException::class, 'length of time');

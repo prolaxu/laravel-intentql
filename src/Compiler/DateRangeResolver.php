@@ -8,7 +8,9 @@ use Carbon\CarbonImmutable;
 use Prolaxu\IntentQL\Exceptions\UnsafeQueryException;
 use Prolaxu\IntentQL\Query\DateRange;
 use Prolaxu\IntentQL\Support\Clock;
+use Prolaxu\IntentQL\Support\Duration;
 use Prolaxu\IntentQL\Support\Operator;
+use Prolaxu\IntentQL\Support\WrittenDate;
 
 /**
  * Resolves relative date operators into concrete bounds. The planner never computes a
@@ -16,8 +18,6 @@ use Prolaxu\IntentQL\Support\Operator;
  */
 final readonly class DateRangeResolver
 {
-    private const DATE_ONLY = '/^\d{4}-\d{2}-\d{2}$/';
-
     private const WEEKDAYS = [
         'sunday' => CarbonImmutable::SUNDAY,
         'monday' => CarbonImmutable::MONDAY,
@@ -34,26 +34,25 @@ final readonly class DateRangeResolver
     ) {}
 
     /**
-     * The same range, expressed in the timezone Eloquent stores datetimes in.
+     * Expressed in the timezone Eloquent stores datetimes in.
      */
-    public function resolveStored(Operator $operator): DateRange
+    public function stored(DateRange $range): DateRange
     {
-        return $this->resolve($operator)->inTimezone($this->storageTimezone());
+        return $range->inTimezone(date_default_timezone_get());
     }
 
-    /**
-     * The moments a written date covers, in storage time: the whole day for "2026-03-15",
-     * a single instant once a time is given.
-     */
-    public function span(string $date): DateRange
+    public function written(WrittenDate $date): DateRange
     {
-        $moment = CarbonImmutable::parse($date, $this->clock->now()->getTimezone());
+        return $date->range($this->clock->now()->getTimezone());
+    }
 
-        $range = preg_match(self::DATE_ONLY, trim($date)) === 1
-            ? new DateRange($moment->startOfDay(), $moment->endOfDay())
-            : new DateRange($moment, $moment);
+    public function window(Operator $operator, Duration $duration): DateRange
+    {
+        $now = $this->clock->now();
 
-        return $range->inTimezone($this->storageTimezone());
+        return $operator === Operator::WITHIN_NEXT
+            ? new DateRange($now, $duration->after($now))
+            : new DateRange($duration->before($now), $now);
     }
 
     public function resolve(Operator $operator): DateRange
@@ -89,11 +88,6 @@ final readonly class DateRangeResolver
                 sprintf('operator [%s] is not a relative date operator.', $operator->value),
             ),
         };
-    }
-
-    private function storageTimezone(): string
-    {
-        return date_default_timezone_get();
     }
 
     private function endOfWeekFor(int $weekStart): int

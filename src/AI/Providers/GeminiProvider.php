@@ -25,7 +25,7 @@ final readonly class GeminiProvider implements LanguageModel
     public function __construct(
         private HttpFactory $http,
         private string $apiKey,
-        private string $model = 'gemini-2.5-flash',
+        private string $model = 'gemini-3.5-flash-lite',
         private string $baseUrl = 'https://generativelanguage.googleapis.com',
         private string $apiVersion = 'v1beta',
         private int $timeout = 30,

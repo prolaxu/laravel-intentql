@@ -65,6 +65,26 @@ final readonly class FilterGroup implements FilterNode
     }
 
     /**
+     * Every field named in the tree, as often as it is named.
+     *
+     * @return list<string>
+     */
+    public function fields(): array
+    {
+        $fields = [];
+
+        foreach ($this->conditions as $condition) {
+            if ($condition instanceof self) {
+                $fields = [...$fields, ...$condition->fields()];
+            } elseif ($condition instanceof Filter) {
+                $fields[] = $condition->field;
+            }
+        }
+
+        return $fields;
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function toArray(): array

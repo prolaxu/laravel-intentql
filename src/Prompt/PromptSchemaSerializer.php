@@ -43,6 +43,7 @@ final readonly class PromptSchemaSerializer
                 'path' => $relation->path,
                 'type' => $relation->type(),
                 'many' => $relation->returnsMany(),
+                ...($relation->isJoinable() ? ['use_as' => $relation->path.'.<field>'] : []),
                 'fields' => array_map(fn (FieldMetadata $field): array => $this->field($field), $relationFields),
             ];
 

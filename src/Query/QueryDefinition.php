@@ -38,7 +38,44 @@ final readonly class QueryDefinition implements Arrayable, JsonSerializable
 
     public function isAggregated(): bool
     {
-        return $this->aggregates !== [] || $this->groupBy !== [] || $this->buckets !== [];
+        return $this->rowAggregates() !== [] || $this->groupBy !== [] || $this->buckets !== [];
+    }
+
+    /**
+     * Aggregates over the queried rows themselves, which collapse them.
+     *
+     * @return list<Aggregate>
+     */
+    public function rowAggregates(): array
+    {
+        return array_values(array_filter(
+            $this->aggregates,
+            static fn (Aggregate $aggregate): bool => $aggregate->relation === null,
+        ));
+    }
+
+    /**
+     * Aggregates over related rows, which add a value to each row.
+     *
+     * @return list<Aggregate>
+     */
+    public function relationAggregates(): array
+    {
+        return array_values(array_filter(
+            $this->aggregates,
+            static fn (Aggregate $aggregate): bool => $aggregate->relation !== null,
+        ));
+    }
+
+    public function havingReferences(string $alias): bool
+    {
+        foreach ($this->having as $having) {
+            if ($having->alias === $alias) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -91,9 +128,13 @@ final readonly class QueryDefinition implements Arrayable, JsonSerializable
             $fields[] = $bucket->field;
         }
 
-        foreach ($this->aggregates as $aggregate) {
+        foreach ($this->rowAggregates() as $aggregate) {
             if ($aggregate->field !== null) {
                 $fields[] = $aggregate->field;
+            }
+
+            if ($aggregate->filters !== null) {
+                $fields = [...$fields, ...$aggregate->filters->fields()];
             }
         }
 
@@ -106,32 +147,10 @@ final readonly class QueryDefinition implements Arrayable, JsonSerializable
         }
 
         if ($this->filters !== null) {
-            $fields = [...$fields, ...self::collectFilterFields($this->filters)];
+            $fields = [...$fields, ...$this->filters->fields()];
         }
 
         return array_values(array_unique($fields));
-    }
-
-    /**
-     * @return list<string>
-     */
-    private static function collectFilterFields(FilterGroup $group): array
-    {
-        $fields = [];
-
-        foreach ($group->conditions as $condition) {
-            if ($condition instanceof FilterGroup) {
-                $fields = [...$fields, ...self::collectFilterFields($condition)];
-
-                continue;
-            }
-
-            if ($condition instanceof Filter) {
-                $fields[] = $condition->field;
-            }
-        }
-
-        return $fields;
     }
 
     public function withLimit(?int $limit): self

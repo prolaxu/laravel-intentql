@@ -2,13 +2,9 @@
 
 declare(strict_types=1);
 
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Query\Builder as QueryBuilder;
-use Illuminate\Database\SqlServerConnection;
-use Prolaxu\IntentQL\Compiler\EloquentQueryCompiler;
+use Prolaxu\IntentQL\Compiler\DateBucketCompiler;
 use Prolaxu\IntentQL\Exceptions\QueryValidationException;
 use Prolaxu\IntentQL\Facades\IntentQL;
-use Prolaxu\IntentQL\Query\DateBucket;
 use Prolaxu\IntentQL\Support\DateGranularity;
 use Prolaxu\IntentQL\Tests\Fixtures\Models\Order;
 use Prolaxu\IntentQL\Tests\Fixtures\SeedsTestData;
@@ -77,19 +73,12 @@ it('labels weeks by ISO year and week', function (string $date, string $week): v
 ]);
 
 it('builds week and quarter labels SQL Server can evaluate', function (string $granularity, string $expected): void {
-    $builder = new Builder(new QueryBuilder(new SqlServerConnection(static fn () => null, config: ['driver' => 'sqlsrv'])));
-    $builder->setModel(new Order);
-
-    $expression = (new ReflectionMethod(EloquentQueryCompiler::class, 'bucketExpression'))->invoke(
-        app(EloquentQueryCompiler::class),
-        $builder,
-        new DateBucket('placed_at', DateGranularity::from($granularity), 'period'),
-    );
+    $expression = (new DateBucketCompiler)->compile(DateGranularity::from($granularity), '[placed_at]', 'sqlsrv');
 
     expect($expression)->toBe($expected);
 })->with([
-    ['week', "concat(year(dateadd(day, 26 - datepart(iso_week, [orders].[placed_at]), [orders].[placed_at])), '-W', right(concat('0', datepart(iso_week, [orders].[placed_at])), 2))"],
-    ['quarter', "concat(year([orders].[placed_at]), '-Q', datepart(quarter, [orders].[placed_at]))"],
+    ['week', "concat(year(dateadd(day, 26 - datepart(iso_week, [placed_at]), [placed_at])), '-W', right(concat('0', datepart(iso_week, [placed_at])), 2))"],
+    ['quarter', "concat(year([placed_at]), '-Q', datepart(quarter, [placed_at]))"],
 ]);
 
 it('accepts loose granularity words a planner might use', function (): void {

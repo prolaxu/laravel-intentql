@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Prolaxu\IntentQL\Validation;
 
-use Carbon\CarbonImmutable;
 use Prolaxu\IntentQL\Metadata\FieldMetadata;
+use Prolaxu\IntentQL\Support\Duration;
 use Prolaxu\IntentQL\Support\FieldType;
 use Prolaxu\IntentQL\Support\Limits;
 use Prolaxu\IntentQL\Support\Operator;
-use Throwable;
+use Prolaxu\IntentQL\Support\WrittenDate;
 
 /**
  * Checks that a bound value is plausible for the column it targets. Values are never
@@ -39,6 +39,14 @@ final readonly class ValueValidator
 
         if ($value === null) {
             return [sprintf('Operator [%s] on [%s] requires a value. Use is_null to test for absence.', $operator->value, $field->name)];
+        }
+
+        if ($operator->expectsDuration()) {
+            return Duration::tryParse($value) !== null ? [] : [sprintf(
+                'Operator [%s] on [%s] expects a length of time such as "90 days".',
+                $operator->value,
+                $field->name,
+            )];
         }
 
         if ($operator->expectsText()) {
@@ -116,14 +124,14 @@ final readonly class ValueValidator
                 'an integer',
                 $value,
             ),
-            FieldType::NUMBER => $this->expect(is_numeric($value), $field, 'a number', $value),
+            FieldType::NUMBER => $this->expect(is_numeric($value) && is_finite((float) $value), $field, 'a number', $value),
             FieldType::BOOLEAN => $this->expect(
                 is_bool($value) || in_array($value, [0, 1, '0', '1', 'true', 'false'], true),
                 $field,
                 'a boolean',
                 $value,
             ),
-            FieldType::DATE, FieldType::DATETIME => $this->expect($this->isTemporal($value), $field, 'a date', $value),
+            FieldType::DATE, FieldType::DATETIME => $this->expect(WrittenDate::tryParse($value) !== null, $field, 'a date such as "2026-03-15"', $value),
             FieldType::ENUM => $this->validateEnum($field, $value),
             FieldType::JSON => [sprintf('Field [%s] holds JSON and cannot be compared by value.', $field->name)],
             default => $this->validateLength($field, (string) $value),
@@ -165,6 +173,10 @@ final readonly class ValueValidator
      */
     private function validateLength(FieldMetadata $field, string $value): array
     {
+        if (str_contains($value, "\0") || ! mb_check_encoding($value, 'UTF-8')) {
+            return [sprintf('The value for [%s] contains characters that cannot be searched for.', $field->name)];
+        }
+
         if (mb_strlen($value) > $this->limits->maxValueLength) {
             return [sprintf(
                 'The value for [%s] exceeds the maximum length of %d characters.',
@@ -174,25 +186,6 @@ final readonly class ValueValidator
         }
 
         return [];
-    }
-
-    private function isTemporal(mixed $value): bool
-    {
-        if (is_int($value) || is_float($value)) {
-            return true;
-        }
-
-        if (! is_string($value) || trim($value) === '') {
-            return false;
-        }
-
-        try {
-            CarbonImmutable::parse($value);
-
-            return true;
-        } catch (Throwable) {
-            return false;
-        }
     }
 
     /**

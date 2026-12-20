@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Prolaxu\IntentQL\Validation;
 
+use Illuminate\Support\Str;
 use Prolaxu\IntentQL\Exceptions\UnauthorizedQueryException;
 use Prolaxu\IntentQL\Query\QueryDefinition;
-use Prolaxu\IntentQL\Query\RelationFilter;
 use Prolaxu\IntentQL\Validation\Contracts\QueryPolicy;
 
 /**
@@ -19,20 +19,34 @@ final class DefaultQueryPolicy implements QueryPolicy
     public function authorize(QueryContext $context, QueryDefinition $query): void
     {
         foreach ($query->referencedFields() as $field) {
-            if (! $context->constraints->fieldAllowed($field)) {
+            if (! $this->fieldAllowed($context, $field)) {
                 throw UnauthorizedQueryException::make(sprintf('field [%s] is not permitted.', $field));
             }
         }
 
         foreach ($query->relationFilters as $filter) {
-            $this->authorizeRelation($context, $filter);
+            $this->authorizeRelation($context, $filter->relation);
+        }
+
+        foreach ($query->relationAggregates() as $aggregate) {
+            $this->authorizeRelation($context, (string) $aggregate->relation);
         }
     }
 
-    private function authorizeRelation(QueryContext $context, RelationFilter $filter): void
+    private function fieldAllowed(QueryContext $context, string $field): bool
     {
-        if (! $context->constraints->relationAllowed($filter->relation)) {
-            throw UnauthorizedQueryException::make(sprintf('relation [%s] is not permitted.', $filter->relation));
+        if (! str_contains($field, '.')) {
+            return $context->constraints->fieldAllowed($field);
+        }
+
+        return $context->constraints->relationAllowed(Str::beforeLast($field, '.'))
+            && $context->entity->field($field) !== null;
+    }
+
+    private function authorizeRelation(QueryContext $context, string $relation): void
+    {
+        if (! $context->constraints->relationAllowed($relation)) {
+            throw UnauthorizedQueryException::make(sprintf('relation [%s] is not permitted.', $relation));
         }
     }
 }

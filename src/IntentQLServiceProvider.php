@@ -198,6 +198,8 @@ final class IntentQLServiceProvider extends ServiceProvider
                 $app->bound(Dispatcher::class) ? $app->make(Dispatcher::class) : null,
                 array_values((array) $config->get('intentql.security.denied_fields', [])),
                 (bool) $config->get('intentql.security.exclude_hidden', true),
+                $app->make(RelationResolver::class),
+                (int) $config->get('intentql.planner.repair_attempts', 1),
             );
         });
     }

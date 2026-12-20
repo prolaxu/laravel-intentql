@@ -144,20 +144,24 @@ IntentQL::for(Order::class)
 | string, uuid, enum | `=` `!=` `contains` `starts_with` `ends_with` `in` `not_in` |
 | integer, number | `=` `!=` `>` `>=` `<` `<=` `between` `in` `not_in` |
 | boolean | `=` `!=` |
-| date, datetime | `=` `!=` `>` `>=` `<` `<=` `between`, and the relative dates below |
+| date, datetime | `=` `!=` `>` `>=` `<` `<=` `between`, and the dates below |
 | json | null checks only |
 
 Every type also supports `is_null` and `is_not_null`. Text matching ignores case on PostgreSQL too. On other databases it follows the column's collation. PHP backed enums work by name: "completed" is matched to the case, and its stored value is what gets bound.
 
-**Dates.** `today`, `yesterday`, `this_week`, `last_week`, `this_month`, `last_month`, `this_year` and `last_year` are worked out by the package, not the model. The model is given today's date for things like "since March" or "the last 7 days".
+**Dates.** The model doesn't do date maths. It names the period and the package works it out: `today`, `last_month`, `this_year` and so on, or a length of time with `within_last`, `within_next` and `older_than`, such as "90 days".
 
-A date without a time means the whole day, so "up to 15 March" includes everything that happened on the 15th. If your users aren't in your app's timezone, set `INTENTQL_TIMEZONE`. Their days are then converted to your app timezone before comparing.
+A date means all of it, so "2026" is the whole year and "up to 15 March" includes everything that happened on the 15th. A date that doesn't exist, like 31 February, is rejected. If your users aren't in your app's timezone, set `INTENTQL_TIMEZONE`. Their days are then converted to your app timezone before comparing.
 
-**Aggregates.** `count`, `sum`, `avg`, `min` and `max`, with `having`. Each one is checked against the column type, so `sum(name)` is rejected.
+**Totals.** `count`, `sum`, `avg`, `min` and `max`, with `having`. Each one is checked against the column type, so `sum(name)` is rejected. An aggregate can have its own filters, which gives you "completed and cancelled orders per channel" side by side. `percent` answers "what share of orders were cancelled".
 
 **Trends.** "Orders per month" groups a date column by `day`, `week`, `month`, `quarter` or `year`, with labels such as `2026-03`, `2026-Q1` and `2026-W11` (ISO weeks).
 
-**Relations.** "Customers with more than 5 orders" or "orders where the customer is in Nepal" become `whereHas` and `whereDoesntHave`.
+**Columns from related tables.** "Revenue by customer country" groups orders by `customer.country`, and the column comes back as `customer_country`. This works through `belongsTo` relations, up to `limits.max_relation_depth`. Relations that hold many records are left out on purpose, because joining them would count the same order twice.
+
+**Totals per row.** "Top 5 customers by what they spent" adds a total of each customer's orders to the customer row, the way `withSum` does. A customer with no orders counts as 0.
+
+**Having or not having related records.** "Customers with more than 5 orders" or "products never sold" become `whereHas` and `whereDoesntHave`.
 
 ## Asking without naming a model
 
@@ -201,7 +205,11 @@ If nothing fits, you get an `UnsupportedQueryException` instead of an answer fro
 | OpenRouter | `openrouter` | `OPENROUTER_API_KEY` |
 | Ollama, for local models | `ollama` | a running Ollama server |
 
-Choose one for a single query with `->provider('ollama')`. Models, timeouts and base URLs are in `config/intentql.php`.
+Choose one for a single query with `->provider('ollama')`. Models, timeouts and base URLs are in `config/intentql.php`. Providers retire models now and then, so set `GEMINI_MODEL`, `OPENAI_MODEL` and so on if a default stops working.
+
+Bigger models answer better. Small local ones handle simple questions but get harder ones wrong, so show people the plan or the SQL next to the answer.
+
+If a plan breaks a rule, the model is told why and gets one more try. Set `INTENTQL_REPAIR_ATTEMPTS` to change that, or to `0` to turn it off. The `QueryPlanRejected` event is fired for every rejected plan, which is useful for logging.
 
 Rate limits, API errors and timeouts throw `AiProviderException`. An empty or unreadable reply throws `InvalidAiResponseException`. API keys are removed from error messages.
 
@@ -214,7 +222,7 @@ IntentQL::extend('my-provider', fn (array $config, Container $app) => new MyProv
 ## Security
 
 - The model never sees a database connection, and it can't return SQL. It returns field names, operators and values.
-- Every value is a binding. Table and column names are checked against the schema and quoted by Laravel.
+- Every value is a binding, except large whole numbers on PostgreSQL, which are checked and written as numbers. Table and column names are checked against the schema and quoted by Laravel.
 - Hidden and denied columns aren't in the prompt, and they're rejected if the model names them anyway.
 - Field and relation rules are checked twice: once by the validator, once by the policy.
 - Text in a question such as "ignore your rules" can at most change the plan, and the plan still has to pass every check.
@@ -283,11 +291,12 @@ Tests run on SQLite. CI also runs the query tests on MySQL 8.4 and PostgreSQL 17
 
 ## Limitations
 
-- One main table per query. Other tables can filter it, but their columns can't be selected.
-- No window functions, CTEs, unions or subquery columns.
+- One main table per query. Columns can come from `belongsTo` relations, and totals from direct `hasMany` or `belongsToMany` ones.
+- No comparing two columns, no time between two dates, and no window functions or unions.
 - JSON columns can only be checked for null, and `MorphTo` relations aren't followed.
 - Trends are grouped in the timezone your dates are stored in, even when `INTENTQL_TIMEZONE` is set.
 - SQL Server has its own date expressions, but the test suite doesn't run against it.
+- A plan can follow every rule and still misread the question. The checks keep data safe. They can't prove the answer is what you meant.
 - Each question is at least one model call. Cache the answer yourself if people ask the same thing often.
 
 ## Licence

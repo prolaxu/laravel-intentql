@@ -6,16 +6,22 @@ namespace Prolaxu\IntentQL\Validation;
 
 use Prolaxu\IntentQL\Metadata\EntityMetadata;
 use Prolaxu\IntentQL\Query\Aggregate;
+use Prolaxu\IntentQL\Schema\RelationResolver;
+use Prolaxu\IntentQL\Support\AggregateFunction;
 
 final readonly class AggregateValidator
 {
-    public function __construct(private FieldValidator $fields) {}
+    public function __construct(
+        private FieldValidator $fields,
+        private FilterValidator $filters,
+        private RelationResolver $resolver,
+    ) {}
 
     /**
      * @param  list<Aggregate>  $aggregates
      * @return list<string>
      */
-    public function validate(EntityMetadata $entity, array $aggregates): array
+    public function validate(EntityMetadata $entity, array $aggregates, QueryConstraints $constraints): array
     {
         $errors = [];
         $seen = [];
@@ -37,6 +43,13 @@ final readonly class AggregateValidator
                 );
             }
 
+            [$target, $relationErrors] = $this->target($entity, $aggregate, $constraints);
+            $errors = [...$errors, ...$relationErrors, ...$this->validateFilters($target, $aggregate)];
+
+            if ($target === null) {
+                continue;
+            }
+
             if ($aggregate->field === null) {
                 if (! $aggregate->function->allowsMissingField()) {
                     $errors[] = sprintf('Aggregate [%s] requires a field.', $aggregate->function->value);
@@ -45,7 +58,7 @@ final readonly class AggregateValidator
                 continue;
             }
 
-            [$field, $fieldErrors] = $this->fields->resolve($entity, $aggregate->field, 'an aggregate');
+            [$field, $fieldErrors] = $this->fields->resolve($target, $aggregate->field, 'an aggregate');
 
             if ($field === null) {
                 $errors = [...$errors, ...$fieldErrors];
@@ -64,5 +77,54 @@ final readonly class AggregateValidator
         }
 
         return $errors;
+    }
+
+    /**
+     * The entity whose columns the aggregate may use.
+     *
+     * @return array{EntityMetadata|null, list<string>}
+     */
+    private function target(EntityMetadata $entity, Aggregate $aggregate, QueryConstraints $constraints): array
+    {
+        if ($aggregate->relation === null) {
+            return [$entity, []];
+        }
+
+        if (! $constraints->relationAllowed($aggregate->relation)) {
+            return [null, [sprintf('Relation [%s] is not allowed for entity [%s].', $aggregate->relation, $entity->table)]];
+        }
+
+        $resolved = $this->resolver->resolve($entity, $aggregate->relation);
+
+        if ($resolved === null || $resolved->depth() > 1 || ! $resolved->returnsMany()) {
+            return [null, [sprintf(
+                'Aggregate [%s] needs a direct relation of [%s] that holds many records, and [%s] is not one.',
+                $aggregate->alias,
+                $entity->table,
+                $aggregate->relation,
+            )]];
+        }
+
+        if ($aggregate->distinct || $aggregate->function === AggregateFunction::PERCENT) {
+            return [null, [sprintf('Aggregate [%s] cannot be distinct or a percentage over a relation.', $aggregate->alias)]];
+        }
+
+        return [$resolved->entity, []];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function validateFilters(?EntityMetadata $target, Aggregate $aggregate): array
+    {
+        if ($aggregate->filters === null) {
+            return $aggregate->function === AggregateFunction::PERCENT
+                ? [sprintf('Aggregate [%s] is a percentage, so it needs "filters" saying which rows count.', $aggregate->alias)]
+                : [];
+        }
+
+        return $target === null
+            ? []
+            : $this->filters->validate($target, $aggregate->filters, sprintf('aggregate [%s]', $aggregate->alias));
     }
 }
