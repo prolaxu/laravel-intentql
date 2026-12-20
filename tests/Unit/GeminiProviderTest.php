@@ -27,7 +27,7 @@ function gemini(string $apiKey = 'secret-key'): GeminiProvider
     return new GeminiProvider(
         http: app(HttpFactory::class),
         apiKey: $apiKey,
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         retries: 1,
         retryDelay: 0,
     );
@@ -52,13 +52,13 @@ it('sends the schema and the question and returns the decoded payload', function
     Http::assertSent(function (Request $request): bool {
         $body = $request->data();
 
-        return str_contains($request->url(), '/v1beta/models/gemini-2.5-flash:generateContent')
+        return str_contains($request->url(), '/v1beta/models/gemini-3.5-flash-lite:generateContent')
             && $request->header('x-goog-api-key')[0] === 'secret-key'
             && $body['generationConfig']['temperature'] === 0.0
             && $body['generationConfig']['responseMimeType'] === 'application/json'
             && $body['system_instruction']['parts'][0]['text'] === 'instructions'
             && str_contains($body['contents'][0]['parts'][0]['text'], 'Show completed orders')
-            && str_contains($body['contents'][0]['parts'][0]['text'], '"entity": "orders"');
+            && str_contains($body['contents'][0]['parts'][0]['text'], '"entity":"orders"');
     });
 });
 

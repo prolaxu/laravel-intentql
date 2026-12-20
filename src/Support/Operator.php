@@ -30,6 +30,10 @@ enum Operator: string
     case THIS_YEAR = 'this_year';
     case LAST_YEAR = 'last_year';
 
+    case WITHIN_LAST = 'within_last';
+    case WITHIN_NEXT = 'within_next';
+    case OLDER_THAN = 'older_than';
+
     /**
      * Accepts the canonical value plus the aliases language models commonly emit.
      */
@@ -54,6 +58,8 @@ enum Operator: string
             'endswith', 'suffix' => self::ENDS_WITH,
             'null', 'isnull' => self::IS_NULL,
             'not_null', 'notnull', 'isnotnull' => self::IS_NOT_NULL,
+            'in_last', 'last', 'in_the_last', 'within_the_last', 'newer_than' => self::WITHIN_LAST,
+            'in_next', 'next', 'in_the_next', 'within_the_next' => self::WITHIN_NEXT,
             default => null,
         };
     }
@@ -88,9 +94,42 @@ enum Operator: string
         ];
     }
 
+    /**
+     * Takes a length of time such as "90 days" as its value.
+     */
+    public function expectsDuration(): bool
+    {
+        return in_array($this, [self::WITHIN_LAST, self::WITHIN_NEXT, self::OLDER_THAN], true);
+    }
+
     public function isComparison(): bool
     {
         return in_array($this, [self::EQ, self::NEQ, self::GT, self::GTE, self::LT, self::LTE], true);
+    }
+
+    /**
+     * "Not more than 5" is "5 or fewer".
+     */
+    public function opposite(): self
+    {
+        return match ($this) {
+            self::EQ => self::NEQ,
+            self::NEQ => self::EQ,
+            self::GT => self::LTE,
+            self::GTE => self::LT,
+            self::LT => self::GTE,
+            self::LTE => self::GT,
+            default => throw new \LogicException("Operator [{$this->value}] has no opposite."),
+        };
+    }
+
+    /**
+     * Describes what a value is not, which reads differently for one related record than for
+     * all of them.
+     */
+    public function isNegative(): bool
+    {
+        return in_array($this, [self::NEQ, self::NOT_IN, self::IS_NULL], true);
     }
 
     public function requiresValue(): bool
@@ -149,6 +188,7 @@ enum Operator: string
             FieldType::DATE, FieldType::DATETIME => [
                 self::EQ, self::NEQ, self::GT, self::GTE, self::LT, self::LTE,
                 self::BETWEEN, ...$nullChecks, ...self::relativeDateOperators(),
+                self::WITHIN_LAST, self::WITHIN_NEXT, self::OLDER_THAN,
             ],
             FieldType::JSON => $nullChecks,
         };

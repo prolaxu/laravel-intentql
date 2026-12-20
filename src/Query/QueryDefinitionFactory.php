@@ -25,6 +25,29 @@ final class QueryDefinitionFactory
      */
     private const STRUCTURAL_DEPTH_LIMIT = 20;
 
+    /** Every key understood at each level of a plan, with the spellings planners vary. */
+    private const KEYS = [
+        'The plan' => [
+            'entity', 'table', 'select', 'columns', 'fields', 'filters', 'where', 'conditions', 'relations',
+            'relation_filters', 'group_by', 'groupBy', 'date_buckets', 'dateBuckets', 'buckets', 'group_by_date',
+            'aggregates', 'aggregations', 'having', 'sort', 'order_by', 'orderBy', 'limit', 'distinct',
+        ],
+        'A filter group' => ['boolean', 'conditions'],
+        'A filter' => ['field', 'column', 'relation', 'operator', 'op', 'value', 'values', 'unit'],
+        'A relation' => [
+            'relation', 'name', 'filters', 'where', 'conditions', 'negated', 'absent', 'count_operator', 'countOperator', 'count',
+        ],
+        'A date bucket' => ['field', 'column', 'granularity', 'unit', 'period', 'as', 'alias'],
+        'An aggregate' => [
+            'function', 'fn', 'field', 'column', 'relation', 'filters', 'where', 'conditions', 'as', 'alias', 'distinct',
+        ],
+        'A having condition' => ['alias', 'as', 'field', 'column', 'function', 'fn', 'operator', 'op', 'value'],
+        'A sort entry' => ['field', 'column', 'direction', 'order'],
+    ];
+
+    /** Notes a planner leaves for the reader, which change nothing. */
+    private const REMARKS = ['explanation', 'reasoning', 'description', 'comment', 'note', 'notes', 'title', 'label'];
+
     /** @var list<string> */
     private array $errors = [];
 
@@ -50,6 +73,7 @@ final class QueryDefinitionFactory
      */
     private function parse(array $payload, string $fallbackEntity): QueryDefinition
     {
+        $this->rejectUnknownKeys($payload, 'The plan');
         $entity = $payload['entity'] ?? $payload['table'] ?? $fallbackEntity;
 
         if (! is_string($entity) || $entity === '') {
@@ -72,6 +96,23 @@ final class QueryDefinitionFactory
             limit: $this->parseLimit($payload['limit'] ?? null),
             distinct: (bool) ($payload['distinct'] ?? false),
         );
+    }
+
+    /**
+     * A key that is skipped is a part of the question that goes unanswered, so it is reported
+     * rather than ignored.
+     *
+     * @param  array<mixed>  $item
+     */
+    private function rejectUnknownKeys(array $item, string $level): void
+    {
+        foreach ($item as $key => $value) {
+            if (in_array($value, [null, [], false, ''], true) || in_array($key, [...self::KEYS[$level], ...self::REMARKS], true)) {
+                continue;
+            }
+
+            $this->errors[] = sprintf('%s cannot have the key "%s" here.', $level, $this->printable((string) $key));
+        }
     }
 
     /**
@@ -111,7 +152,7 @@ final class QueryDefinitionFactory
         $columns = [];
 
         foreach ($value as $column) {
-            if (! Identifier::isColumn($column)) {
+            if (! Identifier::isField($column)) {
                 $this->errors[] = sprintf(
                     'The "%s" key contains an invalid column reference [%s].',
                     $context,
@@ -163,6 +204,7 @@ final class QueryDefinitionFactory
             return null;
         }
 
+        $this->rejectUnknownKeys($value, 'A filter group');
         $boolean = BooleanOperator::tryFromLoose($value['boolean'] ?? 'and');
 
         if ($boolean === null) {
@@ -221,14 +263,20 @@ final class QueryDefinitionFactory
      */
     private function parseFilter(array $condition): ?Filter
     {
+        $this->rejectUnknownKeys($condition, 'A filter');
         $field = $condition['field'] ?? $condition['column'] ?? null;
 
-        if (! Identifier::isColumn($field)) {
+        if (is_string($field) && is_string($condition['relation'] ?? null) && ! str_contains($field, '.')) {
+            $field = $condition['relation'].'.'.$field;
+        }
+
+        if (! Identifier::isField($field)) {
             $this->errors[] = sprintf('Filter references an invalid field [%s].', $this->printable($field));
 
             return null;
         }
 
+        $condition = $this->expandWindow($condition);
         $operator = Operator::tryFromLoose($condition['operator'] ?? $condition['op'] ?? '=');
 
         if ($operator === null) {
@@ -244,6 +292,31 @@ final class QueryDefinitionFactory
         $value = $this->normalizeValue($condition['value'] ?? $condition['values'] ?? null);
 
         return new Filter($field, $operator, $operator->requiresValue() ? $value : null);
+    }
+
+    /**
+     * Planners often write "last_90_days" as the operator, or split the value and its unit.
+     *
+     * @param  array<mixed>  $condition
+     * @return array<mixed>
+     */
+    private function expandWindow(array $condition): array
+    {
+        $operator = $condition['operator'] ?? $condition['op'] ?? null;
+
+        if (is_string($operator) && preg_match('/^(last|past|next)_(\d+_[a-z]+)$/i', trim($operator), $match) === 1) {
+            return [
+                ...$condition,
+                'operator' => strtolower($match[1]) === 'next' ? Operator::WITHIN_NEXT->value : Operator::WITHIN_LAST->value,
+                'value' => $match[2],
+            ];
+        }
+
+        if (is_int($condition['value'] ?? null) && is_string($condition['unit'] ?? null)) {
+            return [...$condition, 'value' => $condition['value'].' '.$condition['unit']];
+        }
+
+        return $condition;
     }
 
     /**
@@ -274,10 +347,11 @@ final class QueryDefinitionFactory
                 continue;
             }
 
+            $this->rejectUnknownKeys($item, 'A relation');
             $relation = $item['relation'] ?? $item['name'] ?? null;
 
             if (! is_string($relation) || $relation === '') {
-                $this->errors[] = sprintf('Relation filter #%s is missing a relation name.', (string) $index);
+                $this->errors[] = sprintf('Relation filter #%s is missing a relation name. Put it under the key "relation".', (string) $index);
 
                 continue;
             }
@@ -342,9 +416,10 @@ final class QueryDefinitionFactory
                 continue;
             }
 
+            $this->rejectUnknownKeys($item, 'A date bucket');
             $field = $item['field'] ?? $item['column'] ?? null;
 
-            if (! Identifier::isColumn($field)) {
+            if (! Identifier::isField($field)) {
                 $this->errors[] = sprintf('Date bucket #%s references an invalid field [%s].', (string) $index, $this->printable($field));
 
                 continue;
@@ -401,6 +476,7 @@ final class QueryDefinitionFactory
                 continue;
             }
 
+            $this->rejectUnknownKeys($item, 'An aggregate');
             $function = AggregateFunction::tryFromLoose($item['function'] ?? $item['fn'] ?? null);
 
             if ($function === null) {
@@ -417,12 +493,21 @@ final class QueryDefinitionFactory
 
             if ($field === '*' || $field === null) {
                 $field = null;
-            } elseif (! Identifier::isColumn($field)) {
+            } elseif (! Identifier::isField($field)) {
                 $this->errors[] = sprintf('Aggregate #%s references an invalid field [%s].', (string) $index, $this->printable($field));
 
                 continue;
             }
 
+            $relation = $item['relation'] ?? null;
+
+            if ($relation !== null && ! Identifier::isField($relation)) {
+                $this->errors[] = sprintf('Aggregate #%s names an invalid relation [%s].', (string) $index, $this->printable($relation));
+
+                continue;
+            }
+
+            $filters = $this->parseFilterNode($this->pick($item, ['filters', 'where', 'conditions']), 1);
             $alias = $item['as'] ?? $item['alias'] ?? $this->defaultAlias($function, $field);
 
             if (! Identifier::isAlias($alias)) {
@@ -431,7 +516,15 @@ final class QueryDefinitionFactory
                 continue;
             }
 
-            $aggregates[] = new Aggregate($function, $field, $alias, (bool) ($item['distinct'] ?? false));
+            $aggregates[] = new Aggregate(
+                function: $function,
+                field: $field,
+                alias: $alias,
+                // Whole rows are distinct already, and COUNT(DISTINCT *) is not valid SQL.
+                distinct: $field !== null && (bool) ($item['distinct'] ?? false),
+                relation: $relation,
+                filters: $filters === null || $filters->isEmpty() ? null : $filters,
+            );
         }
 
         return $aggregates;
@@ -462,7 +555,8 @@ final class QueryDefinitionFactory
                 continue;
             }
 
-            $alias = $item['alias'] ?? $item['as'] ?? null;
+            $this->rejectUnknownKeys($item, 'A having condition');
+            $alias = $item['alias'] ?? $item['as'] ?? $this->declaredAlias($item['field'] ?? null, $aggregates);
 
             if (! Identifier::isAlias($alias)) {
                 $alias = $this->aliasForFunctionAndField($item, $aggregates);
@@ -493,6 +587,20 @@ final class QueryDefinitionFactory
         }
 
         return $having;
+    }
+
+    /**
+     * @param  list<Aggregate>  $aggregates
+     */
+    private function declaredAlias(mixed $name, array $aggregates): ?string
+    {
+        foreach ($aggregates as $aggregate) {
+            if ($aggregate->alias === $name) {
+                return $aggregate->alias;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -553,9 +661,10 @@ final class QueryDefinitionFactory
                 continue;
             }
 
+            $this->rejectUnknownKeys($item, 'A sort entry');
             $field = $item['field'] ?? $item['column'] ?? null;
 
-            if (! Identifier::isColumn($field)) {
+            if (! Identifier::isField($field)) {
                 $this->errors[] = sprintf('Sort references an invalid field [%s].', $this->printable($field));
 
                 continue;

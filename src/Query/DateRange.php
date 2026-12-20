@@ -19,6 +19,17 @@ final readonly class DateRange
     }
 
     /**
+     * For a date column, which some drivers store as bare text. A plain lower bound and an
+     * end-of-day upper bound match it with or without a time part.
+     *
+     * @return array{string, string}
+     */
+    public function toDateBounds(): array
+    {
+        return [$this->start->toDateString(), $this->end->toDateString().' 23:59:59'];
+    }
+
+    /**
      * @return array{CarbonImmutable, CarbonImmutable}
      */
     public function toBounds(): array

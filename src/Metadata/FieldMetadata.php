@@ -29,6 +29,14 @@ final readonly class FieldMetadata
     ) {}
 
     /**
+     * The same field as seen from another entity, such as country becoming customer.country.
+     */
+    public function through(string $relationPath): self
+    {
+        return self::fromArray([...$this->toArray(), 'name' => $relationPath.'.'.$this->name]);
+    }
+
+    /**
      * @param  array<string, mixed>  $data
      */
     public static function fromArray(array $data): self

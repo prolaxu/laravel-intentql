@@ -12,7 +12,9 @@ use Prolaxu\IntentQL\Query\Aggregate;
 use Prolaxu\IntentQL\Query\Having;
 use Prolaxu\IntentQL\Query\QueryDefinition;
 use Prolaxu\IntentQL\Query\Sort;
+use Prolaxu\IntentQL\Schema\RelationResolver;
 use Prolaxu\IntentQL\Support\FieldType;
+use Prolaxu\IntentQL\Support\Identifier;
 use Prolaxu\IntentQL\Support\Limits;
 
 /**
@@ -27,6 +29,7 @@ final readonly class QueryValidator
         private RelationValidator $relations,
         private AggregateValidator $aggregates,
         private ValueValidator $values,
+        private RelationResolver $resolver,
         private Limits $limits,
     ) {}
 
@@ -40,7 +43,8 @@ final readonly class QueryValidator
             ...$this->validateSelect($definition, $entity),
             ...$this->validateGroupBy($definition, $entity),
             ...$this->validateBuckets($definition, $entity),
-            ...$this->aggregates->validate($entity, $definition->aggregates),
+            ...$this->aggregates->validate($entity, $definition->aggregates, $constraints),
+            ...$this->validateOutputNames($definition),
             ...$this->validateProjectionConsistency($definition),
             ...$this->validateHaving($definition, $entity),
             ...$this->validateSort($definition, $entity),
@@ -215,6 +219,16 @@ final readonly class QueryValidator
 
         $errors = [];
 
+        foreach ($definition->relationAggregates() as $aggregate) {
+            if (! $definition->havingReferences($aggregate->alias)) {
+                $errors[] = sprintf(
+                    'Aggregate [%s] over relation [%s] gives one value per row, so it cannot be combined with grouping. Use it in "having", or drop the grouping.',
+                    $aggregate->alias,
+                    $aggregate->relation,
+                );
+            }
+        }
+
         foreach ($definition->select as $column) {
             if (! in_array($column, $definition->groupBy, true)) {
                 $errors[] = sprintf(
@@ -225,6 +239,26 @@ final readonly class QueryValidator
         }
 
         return $errors;
+    }
+
+    /**
+     * customer.name is returned as customer_name, which must not overwrite another column.
+     *
+     * @return list<string>
+     */
+    private function validateOutputNames(QueryDefinition $definition): array
+    {
+        $columns = $definition->isAggregated() ? $definition->groupBy : $definition->select;
+        $names = [
+            ...array_map(Identifier::outputName(...), $columns),
+            ...$definition->bucketAliases(),
+            ...$definition->aggregateAliases(),
+        ];
+
+        return array_map(
+            static fn (string $name): string => sprintf('More than one value would be returned as [%s].', $name),
+            array_keys(array_filter(array_count_values($names), static fn (int $count): bool => $count > 1)),
+        );
     }
 
     /**
@@ -270,9 +304,13 @@ final readonly class QueryValidator
 
     private function syntheticField(Having $having, Aggregate $aggregate, EntityMetadata $entity): FieldMetadata
     {
+        $target = $aggregate->relation === null
+            ? $entity
+            : $this->resolver->resolve($entity, $aggregate->relation)?->entity;
+
         $operand = $aggregate->field === null
             ? FieldType::INTEGER
-            : ($entity->field($aggregate->field)?->logicalType ?? FieldType::INTEGER);
+            : ($target?->field($aggregate->field)?->logicalType ?? FieldType::INTEGER);
 
         $resultType = $aggregate->function->resultType($operand);
 
@@ -298,6 +336,13 @@ final readonly class QueryValidator
         }
 
         $aliases = [...$definition->aggregateAliases(), ...$definition->bucketAliases()];
+
+        // Grouping leaves no single row for a value taken from related records to belong to.
+        if ($definition->isAggregated()) {
+            $perRow = array_map(static fn (Aggregate $aggregate): string => $aggregate->alias, $definition->relationAggregates());
+            $aliases = array_values(array_diff($aliases, $perRow));
+        }
+
         $errors = [];
 
         foreach ($definition->sort as $sort) {
@@ -332,7 +377,14 @@ final readonly class QueryValidator
             )];
         }
 
-        [, $errors] = $this->fields->resolve($entity, $sort->field, 'the sort list');
+        [$field, $errors] = $this->fields->resolve($entity, $sort->field, 'the sort list');
+
+        // Duplicates are removed by the returned columns, so nothing else has an order left.
+        $returned = $definition->select === [] ? $entity->fieldNames() : $definition->select;
+
+        if ($field !== null && $definition->distinct && ! in_array($sort->field, $returned, true)) {
+            return [sprintf('Sort field [%s] must be selected when "distinct" is used.', $sort->field)];
+        }
 
         return $errors;
     }

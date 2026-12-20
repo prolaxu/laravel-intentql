@@ -34,6 +34,20 @@ final readonly class ResolvedRelation
         return false;
     }
 
+    /**
+     * At most one match per row at every step, so its columns can be read in place.
+     */
+    public function isJoinable(): bool
+    {
+        foreach ($this->segments as $segment) {
+            if ($segment->type !== 'belongsTo') {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public function type(): string
     {
         return implode('>', array_map(

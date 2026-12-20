@@ -208,7 +208,7 @@ final class IntentQLManager
         return new GeminiProvider(
             http: $this->container->make(HttpFactory::class),
             apiKey: (string) ($settings['api_key'] ?? ''),
-            model: (string) ($settings['model'] ?? 'gemini-2.5-flash'),
+            model: (string) ($settings['model'] ?? 'gemini-3.5-flash-lite'),
             baseUrl: (string) ($settings['base_url'] ?? 'https://generativelanguage.googleapis.com'),
             apiVersion: (string) ($settings['api_version'] ?? 'v1beta'),
             timeout: (int) ($settings['timeout'] ?? 30),
@@ -256,7 +256,7 @@ final class IntentQLManager
         return new OpenAiProvider(
             http: $this->container->make(HttpFactory::class),
             apiKey: (string) ($settings['api_key'] ?? ''),
-            model: (string) ($settings['model'] ?? 'google/gemini-2.5-flash'),
+            model: (string) ($settings['model'] ?? 'google/gemini-3.5-flash-lite'),
             baseUrl: (string) ($settings['base_url'] ?? 'https://openrouter.ai/api/v1'),
             timeout: (int) ($settings['timeout'] ?? 60),
             retries: (int) ($settings['retries'] ?? 2),
@@ -282,7 +282,7 @@ final class IntentQLManager
             retryDelay: (int) ($settings['retry_delay'] ?? 500),
             temperature: (float) ($settings['temperature'] ?? 0.0),
             apiKey: isset($settings['api_key']) ? (string) $settings['api_key'] : null,
-            numCtx: isset($settings['num_ctx']) ? (int) $settings['num_ctx'] : null,
+            numCtx: (int) ($settings['num_ctx'] ?? OllamaProvider::CONTEXT_LENGTH),
         );
     }
 }

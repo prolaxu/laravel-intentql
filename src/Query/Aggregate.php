@@ -10,12 +10,17 @@ final readonly class Aggregate
 {
     /**
      * @param  string|null  $field  Null is only meaningful for COUNT, which becomes COUNT(*).
+     * @param  string|null  $relation  Set when the value is worked out per row from related rows,
+     *                                 such as each customer's order total.
+     * @param  FilterGroup|null  $filters  Narrows the rows this one aggregate counts.
      */
     public function __construct(
         public AggregateFunction $function,
         public ?string $field,
         public string $alias,
         public bool $distinct = false,
+        public ?string $relation = null,
+        public ?FilterGroup $filters = null,
     ) {}
 
     /**
@@ -28,6 +33,7 @@ final readonly class Aggregate
             'field' => $this->field,
             'as' => $this->alias,
             'distinct' => $this->distinct,
+            ...array_filter(['relation' => $this->relation, 'filters' => $this->filters?->toArray()]),
         ];
     }
 }

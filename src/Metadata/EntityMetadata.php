@@ -11,6 +11,8 @@ final readonly class EntityMetadata
      * @param  array<string, RelationMetadata>  $relations  Keyed by relation name.
      * @param  list<IndexMetadata>  $indexes
      * @param  list<ForeignKeyMetadata>  $foreignKeys
+     * @param  array<string, FieldMetadata>  $relatedFields  Keyed by path, such as customer.country.
+     *                                                       Added per query and never cached.
      */
     public function __construct(
         public string $model,
@@ -22,11 +24,12 @@ final readonly class EntityMetadata
         public array $indexes = [],
         public array $foreignKeys = [],
         public bool $softDeletes = false,
+        public array $relatedFields = [],
     ) {}
 
     public function field(string $name): ?FieldMetadata
     {
-        return $this->fields[$name] ?? null;
+        return $this->fields[$name] ?? $this->relatedFields[$name] ?? null;
     }
 
     public function hasField(string $name): bool
@@ -70,6 +73,25 @@ final readonly class EntityMetadata
             $this->indexes,
             $this->foreignKeys,
             $this->softDeletes,
+        );
+    }
+
+    /**
+     * @param  array<string, FieldMetadata>  $relatedFields
+     */
+    public function withRelatedFields(array $relatedFields): self
+    {
+        return new self(
+            $this->model,
+            $this->table,
+            $this->connection,
+            $this->primaryKey,
+            $this->fields,
+            $this->relations,
+            $this->indexes,
+            $this->foreignKeys,
+            $this->softDeletes,
+            $relatedFields,
         );
     }
 

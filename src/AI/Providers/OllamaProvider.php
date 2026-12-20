@@ -22,6 +22,9 @@ final readonly class OllamaProvider implements LanguageModel
 {
     public const NAME = 'ollama';
 
+    /** Ollama's own default is small enough to cut the schema out of the prompt unnoticed. */
+    public const CONTEXT_LENGTH = 16384;
+
     public function __construct(
         private HttpFactory $http,
         private string $model = 'llama3.1',
@@ -31,7 +34,7 @@ final readonly class OllamaProvider implements LanguageModel
         private int $retryDelay = 500,
         private float $temperature = 0.0,
         private ?string $apiKey = null,
-        private ?int $numCtx = null,
+        private ?int $numCtx = self::CONTEXT_LENGTH,
     ) {}
 
     public function name(): string

@@ -14,7 +14,7 @@ beforeEach(function (): void {
     config()->set('intentql.providers.openrouter', [
         'driver' => 'openrouter',
         'api_key' => 'sk-or-test',
-        'model' => 'google/gemini-2.5-flash',
+        'model' => 'google/gemini-3.5-flash-lite',
         'base_url' => 'https://openrouter.ai/api/v1',
         'retries' => 1,
         'retry_delay' => 0,
@@ -45,7 +45,7 @@ it('posts to openrouter with the attribution headers', function (): void {
             && $request->header('Authorization')[0] === 'Bearer sk-or-test'
             && $request->header('HTTP-Referer')[0] === 'https://app.example.test'
             && $request->header('X-Title')[0] === 'Sociair Reports'
-            && $request->data()['model'] === 'google/gemini-2.5-flash'
+            && $request->data()['model'] === 'google/gemini-3.5-flash-lite'
             && $request->data()['temperature'] === 0.0;
     });
 });

@@ -6,16 +6,20 @@ namespace Prolaxu\IntentQL\Runtime;
 
 use Illuminate\Contracts\Events\Dispatcher;
 use Prolaxu\IntentQL\AI\DTO\AiResponse;
+use Prolaxu\IntentQL\AI\Exceptions\InvalidAiResponseException;
 use Prolaxu\IntentQL\AI\Exceptions\UnsupportedQueryException;
 use Prolaxu\IntentQL\Compiler\CompiledQuery;
 use Prolaxu\IntentQL\Compiler\Contracts\QueryCompiler;
 use Prolaxu\IntentQL\Events\QueryExecuted;
 use Prolaxu\IntentQL\Events\QueryPlanned;
+use Prolaxu\IntentQL\Events\QueryPlanRejected;
+use Prolaxu\IntentQL\Exceptions\QueryValidationException;
 use Prolaxu\IntentQL\Metadata\EntityMetadata;
 use Prolaxu\IntentQL\Prompt\QueryPromptBuilder;
 use Prolaxu\IntentQL\Query\QueryDefinition;
 use Prolaxu\IntentQL\Query\QueryDefinitionFactory;
 use Prolaxu\IntentQL\Query\QueryResult;
+use Prolaxu\IntentQL\Schema\RelationResolver;
 use Prolaxu\IntentQL\Schema\SchemaRegistry;
 use Prolaxu\IntentQL\Validation\Contracts\QueryPolicy;
 use Prolaxu\IntentQL\Validation\QueryConstraints;
@@ -44,6 +48,8 @@ final readonly class QueryPipeline
         private ?Dispatcher $events = null,
         private array $globallyDeniedFields = [],
         private bool $excludeHiddenFields = true,
+        private ?RelationResolver $relations = null,
+        private int $repairAttempts = 0,
     ) {}
 
     public function compile(QueryRequest $request): CompiledQuery
@@ -91,8 +97,39 @@ final readonly class QueryPipeline
     private function plan(QueryContext $context, QueryRequest $request): array
     {
         $prompt = $this->prompts->build($context->entity, $context->constraints, $request->prompt);
-        $response = $request->planner->generate($prompt);
 
+        for ($attempt = 0; ; $attempt++) {
+            $response = null;
+
+            try {
+                $response = $request->planner->generate($prompt);
+
+                return [$this->accept($context, $response), $response];
+            } catch (QueryValidationException $exception) {
+                $rejected = (string) json_encode($response?->payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                $reasons = $exception->errors();
+            } catch (InvalidAiResponseException $exception) {
+                // Nothing to correct when the provider returned no text at all.
+                if ($exception->rawResponse === null) {
+                    throw $exception;
+                }
+
+                $rejected = $exception->rawResponse;
+                $reasons = ['The reply was not valid JSON.'];
+            }
+
+            $this->events?->dispatch(new QueryPlanRejected($context, $rejected, $reasons));
+
+            if ($attempt >= $this->repairAttempts) {
+                throw $exception;
+            }
+
+            $prompt = $prompt->correcting($rejected, $reasons);
+        }
+    }
+
+    private function accept(QueryContext $context, AiResponse $response): QueryDefinition
+    {
         if ($response->failed()) {
             throw new UnsupportedQueryException($response->error);
         }
@@ -105,7 +142,7 @@ final readonly class QueryPipeline
 
         $this->events?->dispatch(new QueryPlanned($context, $definition, $response));
 
-        return [$definition, $response];
+        return $definition;
     }
 
     private function effectiveConstraints(QueryConstraints $constraints): QueryConstraints
@@ -115,12 +152,14 @@ final readonly class QueryPipeline
 
     private function narrowedEntity(string $model, QueryConstraints $constraints): EntityMetadata
     {
-        return $this->schema->get($model)->restrict(
+        $entity = $this->schema->get($model)->restrict(
             allowFields: $constraints->allowFields,
             denyFields: $constraints->denyFields,
             allowRelations: $constraints->rootRelations(),
             denyRelations: $constraints->denyRelations,
             excludeHidden: $this->excludeHiddenFields,
         );
+
+        return $entity->withRelatedFields($this->relations?->relatedFields($entity, $constraints) ?? []);
     }
 }

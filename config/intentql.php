@@ -21,14 +21,14 @@ return [
         'gemini' => [
             'driver' => 'gemini',
             'api_key' => env('GEMINI_API_KEY'),
-            'model' => env('GEMINI_MODEL', 'gemini-2.5-flash'),
+            'model' => env('GEMINI_MODEL', 'gemini-3.5-flash-lite'),
             'base_url' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com'),
             'api_version' => env('GEMINI_API_VERSION', 'v1beta'),
             'timeout' => (int) env('GEMINI_TIMEOUT', 30),
             'retries' => (int) env('GEMINI_RETRIES', 2),
             'retry_delay' => (int) env('GEMINI_RETRY_DELAY', 500),
             'temperature' => (float) env('GEMINI_TEMPERATURE', 0),
-            'max_output_tokens' => (int) env('GEMINI_MAX_OUTPUT_TOKENS', 2048),
+            'max_output_tokens' => (int) env('GEMINI_MAX_OUTPUT_TOKENS', 8192),
         ],
 
         'openai' => [
@@ -45,12 +45,12 @@ return [
         'openrouter' => [
             'driver' => 'openrouter',
             'api_key' => env('OPENROUTER_API_KEY'),
-            'model' => env('OPENROUTER_MODEL', 'google/gemini-2.5-flash'),
+            'model' => env('OPENROUTER_MODEL', 'google/gemini-3.5-flash-lite'),
             'base_url' => env('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1'),
             'timeout' => (int) env('OPENROUTER_TIMEOUT', 60),
             'retries' => (int) env('OPENROUTER_RETRIES', 2),
             'temperature' => (float) env('OPENROUTER_TEMPERATURE', 0),
-            'max_output_tokens' => (int) env('OPENROUTER_MAX_OUTPUT_TOKENS', 2048),
+            'max_output_tokens' => (int) env('OPENROUTER_MAX_OUTPUT_TOKENS', 8192),
             // Optional attribution, shown on openrouter.ai activity.
             'site_url' => env('OPENROUTER_SITE_URL'),
             'app_name' => env('OPENROUTER_APP_NAME'),
@@ -63,9 +63,23 @@ return [
             'timeout' => (int) env('OLLAMA_TIMEOUT', 120),
             'retries' => (int) env('OLLAMA_RETRIES', 1),
             'temperature' => (float) env('OLLAMA_TEMPERATURE', 0),
-            'num_ctx' => env('OLLAMA_NUM_CTX') ? (int) env('OLLAMA_NUM_CTX') : null,
+            'num_ctx' => (int) env('OLLAMA_NUM_CTX', 16384),
         ],
 
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Planner
+    |--------------------------------------------------------------------------
+    |
+    | When a plan fails validation, the model is shown the reasons and asked to
+    | correct it. Each attempt is one more model call. Set to 0 to fail at once.
+    |
+    */
+
+    'planner' => [
+        'repair_attempts' => (int) env('INTENTQL_REPAIR_ATTEMPTS', 1),
     ],
 
     /*
