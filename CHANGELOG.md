@@ -34,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Laravel 13 support
 - `php artisan intentql:clear`
 - `QueryResult::$response` now holds the model response, including token usage
-- CI runs on Laravel 11, 12 and 13, and runs the query tests on MySQL and PostgreSQL
+- CI runs on Laravel 12 and 13, and runs the query tests on MySQL and PostgreSQL
 
 ### Changed
 
