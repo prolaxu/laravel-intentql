@@ -118,6 +118,28 @@ it('clears the schema cache through the facade', function (): void {
     expect(IntentQL::inspect(Order::class)->table)->toBe('orders');
 });
 
+it('clears entries cached by another process', function (): void {
+    [$first] = countingRegistry(true);
+    $first->get(Order::class);
+
+    [$deploy] = countingRegistry(true);
+    $deploy->flush();
+
+    [$second, $counter] = countingRegistry(true);
+    $second->get(Order::class);
+
+    expect($counter->calls)->toBe(1);
+});
+
+it('clears the schema cache from the console', function (): void {
+    config()->set('intentql.cache.enabled', true);
+    IntentQL::inspect(Order::class);
+
+    $this->artisan('intentql:clear')->assertSuccessful();
+
+    expect(Cache::get('intentql_schema:generation'))->toBeString()->not->toBeEmpty();
+});
+
 it('normalizes database enum columns into allowed values', function (): void {
     $column = new ColumnDefinition(
         name: 'status',

@@ -17,7 +17,9 @@ use Prolaxu\IntentQL\Query\FilterGroup;
 use Prolaxu\IntentQL\Query\FilterNode;
 use Prolaxu\IntentQL\Query\QueryDefinition;
 use Prolaxu\IntentQL\Query\RelationFilter;
+use Prolaxu\IntentQL\Support\BooleanOperator;
 use Prolaxu\IntentQL\Support\DateGranularity;
+use Prolaxu\IntentQL\Support\FieldType;
 use Prolaxu\IntentQL\Support\Identifier;
 use Prolaxu\IntentQL\Support\Operator;
 
@@ -43,7 +45,7 @@ final class EloquentQueryCompiler implements QueryCompiler
         $this->applyProjection($builder, $definition, $entity);
 
         if ($definition->filters !== null && ! $definition->filters->isEmpty()) {
-            $this->applyGroup($builder, $definition->filters);
+            $this->applyRootGroup($builder, $definition->filters);
         }
 
         $this->applyRelationFilters($builder, $definition->relationFilters);
@@ -66,7 +68,9 @@ final class EloquentQueryCompiler implements QueryCompiler
             throw UnsafeQueryException::make(sprintf('[%s] is not an Eloquent model.', $model));
         }
 
-        return (new $model)->newQuery();
+        // A model's $with would load related rows past the relation and field rules, so
+        // eager loading is left to the caller's scope.
+        return (new $model)->newQuery()->withoutEagerLoads();
     }
 
     private function applyProjection(Builder $builder, QueryDefinition $definition, EntityMetadata $entity): void
@@ -123,6 +127,18 @@ final class EloquentQueryCompiler implements QueryCompiler
         );
     }
 
+    /**
+     * An "or" at the root has to be parenthesised. Relation filters and the caller's scope
+     * are added after it, and AND binds tighter, so without the parentheses a tenant
+     * scope would only apply to the last condition.
+     */
+    private function applyRootGroup(Builder $builder, FilterGroup $group): void
+    {
+        $group->boolean === BooleanOperator::OR
+            ? $this->applyNode($builder, $group, BooleanOperator::AND->value)
+            : $this->applyGroup($builder, $group);
+    }
+
     private function applyGroup(Builder $builder, FilterGroup $group): void
     {
         foreach ($group->conditions as $condition) {
@@ -157,7 +173,17 @@ final class EloquentQueryCompiler implements QueryCompiler
         $column = $builder->qualifyColumn($filter->field);
 
         if ($filter->operator->isRelativeDate()) {
-            $builder->whereBetween($column, $this->dates->resolve($filter->operator)->toBounds(), $boolean);
+            $range = $filter->type === FieldType::DATE
+                ? $this->dates->resolve($filter->operator)
+                : $this->dates->resolveStored($filter->operator);
+
+            $builder->whereBetween($column, $range->toBounds(), $boolean);
+
+            return;
+        }
+
+        if ($filter->type === FieldType::DATETIME && $this->holdsWrittenDates($filter->value)) {
+            $this->applyDatetime($builder, $column, $filter, $boolean);
 
             return;
         }
@@ -179,6 +205,34 @@ final class EloquentQueryCompiler implements QueryCompiler
         };
     }
 
+    private function holdsWrittenDates(mixed $value): bool
+    {
+        $values = is_array($value) ? $value : [$value];
+
+        return $values !== [] && array_filter($values, is_string(...)) === $values;
+    }
+
+    /**
+     * "Up to 15 March" includes the 15th. Binding the bare date would compare against
+     * midnight and drop everything that happened that day.
+     */
+    private function applyDatetime(Builder $builder, string $column, Filter $filter, string $boolean): void
+    {
+        $spans = array_map($this->dates->span(...), array_values((array) $filter->value));
+        $first = $spans[0];
+        $last = $spans[array_key_last($spans)];
+
+        match ($filter->operator) {
+            Operator::EQ, Operator::BETWEEN => $builder->whereBetween($column, [$first->start, $last->end], $boolean),
+            Operator::NEQ => $builder->whereNotBetween($column, $first->toBounds(), $boolean),
+            Operator::GT, Operator::LTE => $builder->where($column, $filter->operator->symbol(), $first->end, $boolean),
+            Operator::GTE, Operator::LT => $builder->where($column, $filter->operator->symbol(), $first->start, $boolean),
+            default => throw UnsafeQueryException::make(
+                sprintf('operator [%s] cannot be applied to a datetime column.', $filter->operator->value),
+            ),
+        };
+    }
+
     private function applyLike(Builder $builder, string $column, Operator $operator, string $value, string $boolean): void
     {
         $escaped = str_replace(
@@ -195,7 +249,13 @@ final class EloquentQueryCompiler implements QueryCompiler
         };
 
         $builder->whereRaw(
-            sprintf("%s like ? escape '%s'", $this->grammar($builder)->wrap($column), self::LIKE_ESCAPE),
+            sprintf(
+                "%s %s ? escape '%s'",
+                $this->grammar($builder)->wrap($column),
+                // LIKE is case-sensitive on PostgreSQL only.
+                $this->driver($builder) === 'pgsql' ? 'ilike' : 'like',
+                self::LIKE_ESCAPE,
+            ),
             [$pattern],
             $boolean,
         );
@@ -255,9 +315,8 @@ final class EloquentQueryCompiler implements QueryCompiler
         $this->assertIdentifier($bucket->field);
 
         $column = $this->grammar($builder)->wrap($builder->qualifyColumn($bucket->field));
-        $driver = $builder->getConnection()->getDriverName();
 
-        return match ($driver) {
+        return match ($this->driver($builder)) {
             'pgsql' => sprintf("to_char(%s, '%s')", $column, match ($bucket->granularity) {
                 DateGranularity::DAY => 'YYYY-MM-DD',
                 DateGranularity::WEEK => 'IYYY-"W"IW',
@@ -265,16 +324,25 @@ final class EloquentQueryCompiler implements QueryCompiler
                 DateGranularity::QUARTER => 'YYYY-"Q"Q',
                 DateGranularity::YEAR => 'YYYY',
             }),
-            'sqlsrv' => sprintf("format(%s, '%s')", $column, match ($bucket->granularity) {
-                DateGranularity::DAY => 'yyyy-MM-dd',
-                DateGranularity::WEEK => 'yyyy-\\Www',
-                DateGranularity::MONTH => 'yyyy-MM',
-                DateGranularity::QUARTER => 'yyyy-\\Qq',
-                DateGranularity::YEAR => 'yyyy',
-            }),
+            // FORMAT has no week or quarter specifier. Shifting by 26 minus the ISO week
+            // always lands inside the ISO year the week belongs to.
+            'sqlsrv' => match ($bucket->granularity) {
+                DateGranularity::DAY => sprintf("format(%s, 'yyyy-MM-dd')", $column),
+                DateGranularity::WEEK => sprintf(
+                    "concat(year(dateadd(day, 26 - datepart(iso_week, %1\$s), %1\$s)), '-W', right(concat('0', datepart(iso_week, %1\$s)), 2))",
+                    $column,
+                ),
+                DateGranularity::MONTH => sprintf("format(%s, 'yyyy-MM')", $column),
+                DateGranularity::QUARTER => sprintf("concat(year(%1\$s), '-Q', datepart(quarter, %1\$s))", $column),
+                DateGranularity::YEAR => sprintf("format(%s, 'yyyy')", $column),
+            },
             'sqlite' => match ($bucket->granularity) {
                 DateGranularity::DAY => sprintf("strftime('%%Y-%%m-%%d', %s)", $column),
-                DateGranularity::WEEK => sprintf("strftime('%%Y-W%%W', %s)", $column),
+                // An ISO week belongs to the year of its Thursday. %G and %V need SQLite 3.46.
+                DateGranularity::WEEK => sprintf(
+                    "strftime('%%Y', %1\$s, '-3 days', 'weekday 4') || '-W' || substr('0' || ((strftime('%%j', %1\$s, '-3 days', 'weekday 4') - 1) / 7 + 1), -2)",
+                    $column,
+                ),
                 DateGranularity::MONTH => sprintf("strftime('%%Y-%%m', %s)", $column),
                 DateGranularity::QUARTER => sprintf(
                     "strftime('%%Y', %s) || '-Q' || ((cast(strftime('%%m', %s) as integer) + 2) / 3)",
@@ -333,6 +401,11 @@ final class EloquentQueryCompiler implements QueryCompiler
     private function grammar(Builder $builder): Grammar
     {
         return $builder->getQuery()->getGrammar();
+    }
+
+    private function driver(Builder $builder): string
+    {
+        return $builder->getConnection()->getDriverName();
     }
 
     private function assertIdentifier(string $identifier): void

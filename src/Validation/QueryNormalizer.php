@@ -94,18 +94,20 @@ final readonly class QueryNormalizer
 
         $field = $entity->field($node->field);
 
-        if ($field === null || ! $node->operator->requiresValue()) {
+        if ($field === null) {
             return $node;
         }
 
-        if (is_array($node->value)) {
-            return new Filter($node->field, $node->operator, array_map(
+        $value = match (true) {
+            ! $node->operator->requiresValue() => $node->value,
+            is_array($node->value) => array_map(
                 fn (mixed $value): mixed => $this->coerce($field, $value),
                 $node->value,
-            ));
-        }
+            ),
+            default => $this->coerce($field, $node->value),
+        };
 
-        return new Filter($node->field, $node->operator, $this->coerce($field, $node->value));
+        return new Filter($node->field, $node->operator, $value, $field->logicalType);
     }
 
     private function coerce(FieldMetadata $field, mixed $value): mixed

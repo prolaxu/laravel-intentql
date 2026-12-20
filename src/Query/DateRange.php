@@ -13,6 +13,11 @@ final readonly class DateRange
         public CarbonImmutable $end,
     ) {}
 
+    public function inTimezone(string $timezone): self
+    {
+        return new self($this->start->setTimezone($timezone), $this->end->setTimezone($timezone));
+    }
+
     /**
      * @return array{CarbonImmutable, CarbonImmutable}
      */

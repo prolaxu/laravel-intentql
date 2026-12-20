@@ -47,6 +47,9 @@ final readonly class RelationResolver
             path: $path,
             segments: $segments,
             entity: $current->restrict(
+                // A path such as customer.orders leads back to the root table, where the
+                // caller's own field rules still hold.
+                allowFields: $current->table === $root->table ? $root->fieldNames() : null,
                 denyFields: $this->globallyDeniedFields,
                 excludeHidden: $this->excludeHidden,
             ),
